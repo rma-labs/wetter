@@ -64,6 +64,9 @@
   .day:last-child{border-bottom:0}
   .day .name{font-weight:600}
   .bar{position:relative;height:6px;background:var(--card2);border-radius:3px}
+  /* 0°-Markierung: in der Spur dezent heller, im Balken als Lücke in Kartenfarbe */
+  .bar .zero{position:absolute;top:0;bottom:0;width:1px;margin-left:-.5px;background:#4a6487}
+  .bar .zero.in{background:var(--card)}
   .bar i{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#4fc3f7,#ffb74d)}
   .temps{display:flex;justify-content:space-between;font-size:.85rem;margin-bottom:4px}
   .temps .lo{color:var(--muted)}
@@ -677,7 +680,8 @@
         <div><div class="name">${esc(name)}</div><div class="sub">${t.slice(8,10)}.${t.slice(5,7)}.${spread ? ` <span title="${esc(CONF[spread.conf[i]][1])}" style="color:${CONF_DOT[spread.conf[i]]}">●</span>` : ""}</div></div>
         <div style="font-size:1.4rem" title="${esc(wText(dl.weather_code[i]))}">${wIcon(dl.weather_code[i])}</div>
         <div><div class="temps"><span class="lo">${fmt(lo)}°</span>${ok(unc) && unc >= 3 ? `<span class="sub">±${fmt(unc / 2)}°</span>` : ""}<span>${fmt(hi)}°</span></div>
-          <div class="bar"><i style="left:${(lo - gMin) / span * 100}%;right:${(gMax - hi) / span * 100}%;background:${tempGradient(lo, hi)}"></i></div>
+          <div class="bar"><i style="left:${(lo - gMin) / span * 100}%;right:${(gMax - hi) / span * 100}%;background:${tempGradient(lo, hi)}"></i>${gMin < 0 && gMax > 0
+            ? `<b class="zero${lo < 0 && hi > 0 ? " in" : ""}" style="left:${(0 - gMin) / span * 100}%"></b>` : ""}</div>
           ${sunLine(dl.sunshine_duration?.[i], dl.uv_index_max?.[i])}
           ${ok(sl) && mm >= 0.5 ? `<div class="snowl">❄ Schneefallgrenze ~${meters(sl)}${sn >= 0.5 ? " · " + fmt1(sn) + " cm Neuschnee" : ""}</div>` : ""}</div>
         <div class="rainp">${ok(pp) ? fmt(pp) + " %" : ""}<br>${mm >= 0.1 ? fmt1(mm) + " mm" : ""}${pr && ok(pr[1]) && pr[1] - pr[0] >= 2 ? `<br><span class="sub">${fmt1(pr[0])}–${fmt1(pr[1])}</span>` : ""}</div>
