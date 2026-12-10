@@ -677,7 +677,7 @@
         <div><div class="name">${esc(name)}</div><div class="sub">${t.slice(8,10)}.${t.slice(5,7)}.${spread ? ` <span title="${esc(CONF[spread.conf[i]][1])}" style="color:${CONF_DOT[spread.conf[i]]}">●</span>` : ""}</div></div>
         <div style="font-size:1.4rem" title="${esc(wText(dl.weather_code[i]))}">${wIcon(dl.weather_code[i])}</div>
         <div><div class="temps"><span class="lo">${fmt(lo)}°</span>${ok(unc) && unc >= 3 ? `<span class="sub">±${fmt(unc / 2)}°</span>` : ""}<span>${fmt(hi)}°</span></div>
-          <div class="bar"><i style="left:${(lo - gMin) / span * 100}%;right:${(gMax - hi) / span * 100}%"></i></div>
+          <div class="bar"><i style="left:${(lo - gMin) / span * 100}%;right:${(gMax - hi) / span * 100}%;background:${tempGradient(lo, hi)}"></i></div>
           ${sunLine(dl.sunshine_duration?.[i], dl.uv_index_max?.[i])}
           ${ok(sl) && mm >= 0.5 ? `<div class="snowl">❄ Schneefallgrenze ~${meters(sl)}${sn >= 0.5 ? " · " + fmt1(sn) + " cm Neuschnee" : ""}</div>` : ""}</div>
         <div class="rainp">${ok(pp) ? fmt(pp) + " %" : ""}<br>${mm >= 0.1 ? fmt1(mm) + " mm" : ""}${pr && ok(pr[1]) && pr[1] - pr[0] >= 2 ? `<br><span class="sub">${fmt1(pr[0])}–${fmt1(pr[1])}</span>` : ""}</div>
@@ -783,6 +783,22 @@
       <div class="legend">Prognose vom Vortag gegen den tatsächlichen Verlauf an diesem Ort. Grün = kleinster Fehler. „Regentag“ = ab 1 mm.
         Als Vergleich dient das Mittel der Modell-Analysen, keine Stationsmessung – und wenige Tage sind nur ein Hinweis, kein Urteil.</div></div>`;
   }
+
+  // Temperaturfarbe: fix an die echte Temperatur gekoppelt (Länge des Balkens bleibt relativ zur Woche)
+  const TEMP_STOPS = [[-15, [37, 64, 160]], [-5, [59, 130, 246]], [0, [125, 211, 252]], [10, [74, 222, 128]],
+                      [20, [250, 204, 21]], [27, [249, 115, 22]], [35, [220, 38, 38]]];
+  function tempColor(t){
+    if (!ok(t)) return "#9db0c9";
+    const S = TEMP_STOPS;
+    if (t <= S[0][0]) return `rgb(${S[0][1]})`;
+    for (let k = 1; k < S.length; k++) if (t <= S[k][0]) {
+      const [t0, c0] = S[k - 1], [t1, c1] = S[k], f = (t - t0) / (t1 - t0);
+      return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * f)).join(",")})`;
+    }
+    return `rgb(${S[S.length - 1][1]})`;
+  }
+  const tempGradient = (lo, hi) => ok(lo) && ok(hi)
+    ? `linear-gradient(90deg,${[0, .25, .5, .75, 1].map(f => tempColor(lo + (hi - lo) * f) + " " + f * 100 + "%").join(",")})` : "";
 
   // Sonnenstunden (Sekunden → Stunden) und UV-Index; UV erst ab 3 (mäßig), darunter ist er bedeutungslos
   function sunLine(sec, uv){
