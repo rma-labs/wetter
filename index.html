@@ -687,7 +687,7 @@
         <div class="rainp">${ok(pp) ? fmt(pp) + " %" : ""}<br>${mm >= 0.1 ? fmt1(mm) + " mm" : ""}${pr && ok(pr[1]) && pr[1] - pr[0] >= 2 ? `<br><span class="sub">${fmt1(pr[0])}–${fmt1(pr[1])}</span>` : ""}</div>
       </div>`;
     });
-    if (spread) html += `<div class="legend">● Prognosesicherheit pro Tag (grün = eher sicher, gelb = mittel, rot = unsicher) – aus der Übereinstimmung der Modelle bei Temperatur und Regen.</div>`;
+    if (spread) html += `<div class="legend">● Prognosesicherheit pro Tag (grün = eher sicher, gelb = mittel, rot = unsicher) – aus der Übereinstimmung der Modelle bei Temperatur und Regen.${d.spread ? " ± = Streuung der Modelle (ab 3° Unterschied)." : ""}</div>`;
     html += `</div>`;
 
     // model comparison – always shown when at least 2 models are available
