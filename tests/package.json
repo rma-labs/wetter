@@ -1,0 +1,7 @@
+{
+  "name": "wetter-tests",
+  "private": true,
+  "description": "Automatische Tests der Wetter-App mit simulierten Wetterdaten (kein Netz nötig)",
+  "scripts": { "test": "node --test --test-concurrency=1" },
+  "devDependencies": { "jsdom": "^24.1.0" }
+}

@@ -1,0 +1,98 @@
+// Hilfsfunktionen für die Tests: App in jsdom öffnen, Open-Meteo simulieren, Testdaten bauen.
+const { JSDOM } = require("jsdom");
+const fs = require("fs");
+const path = require("path");
+
+const HTML = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+const DAY0 = "2026-12-15";
+const MODELS = ["icon_seamless", "ecmwf_ifs025", "gfs_seamless", "meteofrance_seamless"];
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+function times(days = 7, start = DAY0){
+  const out = [];
+  for (let d = 0; d < days; d++) for (let h = 0; h < 24; h++) out.push(`${addDays(start, d)}T${String(h).padStart(2, "0")}:00`);
+  return out;
+}
+
+// Wert-Angabe: Konstante, Array oder Funktion (index, zeit) → Wert
+const fill = (spec, keys, def) => keys.map((k, i) =>
+  typeof spec === "function" ? spec(i, k) : Array.isArray(spec) ? spec[i] : spec === undefined ? def : spec);
+
+const H_DEF = { temperature_2m: 5, precipitation: 0, precipitation_probability: 10, weather_code: 3, is_day: 1, snowfall: 0,
+  freezing_level_height: 1500, wind_speed_10m: 10, wind_gusts_10m: 20, wind_direction_10m: 270,
+  temperature_850hPa: -3, relative_humidity_2m: 80 };
+const D_DEF = { weather_code: 3, temperature_2m_max: 8, temperature_2m_min: 1, precipitation_sum: 0, snowfall_sum: 0,
+  precipitation_probability_max: 10, sunshine_duration: 3600, uv_index_max: 1 };
+
+// Eine Open-Meteo-Antwort. o.hourly / o.daily überschreiben einzelne Werte, o.current die aktuellen.
+function forecast(o = {}){
+  const t = times(7, o.start || DAY0), days = [...new Set(t.map(x => x.slice(0, 10)))];
+  const hourly = { time: t }, daily = { time: days };
+  for (const k of new Set([...Object.keys(H_DEF), ...Object.keys(o.hourly || {})])) hourly[k] = fill(o.hourly?.[k], t, H_DEF[k]);
+  for (const k of new Set([...Object.keys(D_DEF), ...Object.keys(o.daily || {})])) daily[k] = fill(o.daily?.[k], days, D_DEF[k]);
+  daily.sunrise = days.map(d => d + "T07:40"); daily.sunset = days.map(d => d + "T16:20");
+  const current = { time: o.now || `${DAY0}T10:00`, temperature_2m: 5, apparent_temperature: 3, relative_humidity_2m: 80,
+    weather_code: 3, is_day: 1, precipitation: 0, wind_speed_10m: 10, wind_direction_10m: 270, wind_gusts_10m: 20,
+    pressure_msl: 1015, ...(o.current || {}) };
+  return { elevation: o.elevation ?? 500, timezone: "Europe/Vienna", current, hourly, daily };
+}
+
+const modelOf = u => (u.match(/models=([a-z_0-9]+)/) || [])[1] || "best_match";
+
+function respond(r){
+  if (r instanceof Error) throw r;
+  if (r && r.__status) return { status: r.__status, json: async () => r.body || { error: true, reason: "Minutely API request limit exceeded" } };
+  return { status: 200, json: async () => r };
+}
+
+/**
+ * Öffnet die App.
+ * o.forecast(model, url) → Antwort (Objekt, Error zum Werfen, oder {__status:429})
+ * o.geo(name, nurAT) → Trefferliste;  o.previous(model) → Previous-Runs-Antwort
+ * o.storage → localStorage-Inhalt;  o.url → Adresse (z. B. mit #f=…);  o.offset → Uhr verstellen (ms)
+ */
+async function openApp(o = {}){
+  const calls = { forecast: [], geo: [], previous: [] };
+  const clock = { offset: o.offset || 0 }, vis = { state: "visible" };
+  const dom = new JSDOM(HTML, { runScripts: "dangerously", url: o.url || "https://rma-labs.github.io/wetter/", beforeParse(w){
+    w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
+    for (const [k, v] of Object.entries(o.storage || {})) w.localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+    w.Date.now = () => Date.now() + clock.offset;
+    Object.defineProperty(w.document, "visibilityState", { configurable: true, get: () => vis.state });
+    w.navigator.geolocation = { getCurrentPosition: ok => ok({ coords: { latitude: 46.1234, longitude: 14.5678 } }) };
+    w.fetch = async input => {
+      const u = String(input);
+      if (u.includes("geocoding")) {
+        calls.geo.push(u);
+        const name = decodeURIComponent(u.split("name=")[1]);
+        return respond({ results: (o.geo || (() => []))(name, u.includes("countryCode=AT")) });
+      }
+      if (u.includes("previous-runs")) { calls.previous.push(u); return respond(o.previous ? o.previous(modelOf(u)) : { error: true, reason: "test" }); }
+      calls.forecast.push(u);
+      return respond((o.forecast || (() => forecast()))(modelOf(u), u));
+    };
+  }});
+  const errors = [];
+  dom.window.addEventListener("error", e => errors.push(e.message));
+  await wait(o.settle ?? 150);
+  const w = dom.window, d = w.document;
+  return {
+    dom, w, d, calls, clock, vis, errors,
+    close: () => w.close(),
+    storage(){ const s = {}; for (let i = 0; i < w.localStorage.length; i++){ const k = w.localStorage.key(i); s[k] = w.localStorage.getItem(k); } return s; },
+    async model(v){ const s = d.getElementById("model"); s.value = v; s.dispatchEvent(new w.Event("change")); await wait(80); },
+    async search(name){ const q = d.getElementById("q"); q.value = name; q.dispatchEvent(new w.Event("input")); await wait(330); },
+    async pick(name){ await this.search(name); d.querySelector("#suggest button:not([disabled])").click(); await wait(100); },
+    text: sel => (d.querySelector(sel)?.textContent || "").replace(/\s+/g, " ").trim(),
+    chips: () => [...d.querySelectorAll("#favs .chip")].map(c => c.textContent.replace(/[✕◀▶]/g, "").trim()),
+    hourLabels: () => [...d.querySelector(".hourly svg").children].filter(n => n.tagName === "text").map(t => t.textContent),
+    chartTexts: () => [...d.querySelectorAll(".hourly svg g text")].map(t => t.textContent),
+    inversion: () => [...d.querySelectorAll(".snowl")].map(x => x.textContent.replace(/\s+/g, " ").trim()).find(t => t.includes("Inversion")) || null,
+  };
+}
+
+const F = (name, lat, lon = 14, extra = {}) => ({ name, admin1: "", latitude: lat, longitude: lon, ...extra });
+
+module.exports = { openApp, forecast, times, addDays, wait, MODELS, DAY0, F };
