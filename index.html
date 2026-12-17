@@ -191,7 +191,7 @@
       if (!p || p.live || p.name !== "Mein Standort") return p;
       const k = (+p.latitude).toFixed(3) + "," + (+p.longitude).toFixed(3);
       if (!names.has(k)) { n++; names.set(k, "Gemerkter Standort" + (n > 1 ? " " + n : "")); }
-      return { ...p, name: names.get(k) };
+      return { ...p, name: names.get(k), own: true };
     };
     const h2 = fix(home), f2 = favs.map(fix);
     if (h2 !== home) { home = h2; store.set("wetter.home", home); }
@@ -337,7 +337,14 @@
   }
   // Statuszeile unter dem Ortsnamen (nur beim Live-Standort)
   function locLineHtml(){
-    if (!isLive(place)) return "";
+    // Gemerkter GPS-Standort (📌): Herkunft und Genauigkeit beim Merken
+    if (!isLive(place)) {
+      if (!place.own) return "";
+      const a = ok(place.acc) ? place.acc : null, bad = a && a > ACC_WARN;
+      const t = bad ? `⚠ Gemerkter GPS-Standort, ungenau (${fmtAcc(a)}): Seehöhe und Werte können abweichen.`
+                    : "Gemerkter GPS-Standort" + (a ? " · Genauigkeit " + fmtAcc(a) : "");
+      return `<div id="locLine" class="locline${bad ? " warn" : ""}">${esc(t)}</div>`;
+    }
     let txt, warn = false;
     if (locating) txt = "Standort wird aktualisiert …";
     else if (locErr) { txt = "⚠ " + locErr + (place.at ? " – Position von " + fmtTime(place.at) : ""); warn = true; }
@@ -392,7 +399,7 @@
   }
 
   // ---------- favourites ----------
-  // Favoriten: Tipp = Ort wählen, ✕ = entfernen. Umsortieren über „↕“ oder langes Drücken auf einen Favoriten.
+  // Favoriten: Tipp = Ort wählen, ✕ = entfernen. Bearbeiten (verschieben, umbenennen) über „✏️“ oder langes Drücken auf einen Favoriten.
   let editFavs = false;
   function saveFavs(){ store.set("wetter.favs", favs); renderFavs(); renderStar(); }
   function renderFavs(){
@@ -424,7 +431,7 @@
     if (favs.length > 1) {
       const t = document.createElement("button"); t.type = "button";
       t.className = "chip" + (editFavs ? " active" : "");
-      t.textContent = editFavs ? "✓ Fertig" : "↕"; t.title = editFavs ? "Fertig" : "Reihenfolge ändern";
+      t.textContent = editFavs ? "✓ Fertig" : "✏️"; t.title = editFavs ? "Fertig" : "Favoriten bearbeiten (verschieben, umbenennen)";
       t.onclick = () => { editFavs = !editFavs; renderFavs(); };
       el.appendChild(t);
     }
@@ -450,7 +457,8 @@
       "Er wird als fester Ort gespeichert und wandert nicht mit. Für deinen jeweils aktuellen Standort gibt es den 📍-Knopf.");
     if (!name || !isLive(place)) return false;
     placeVer++; // laufende Ortung verwerfen
-    place = { name, admin1: "", latitude: place.latitude, longitude: place.longitude, ...(ok(lastElev) ? { elevation: lastElev } : {}), own: true };
+    place = { name, admin1: "", latitude: place.latitude, longitude: place.longitude, ...(ok(lastElev) ? { elevation: lastElev } : {}),
+              own: true, ...(ok(place.acc) ? { acc: place.acc } : {}) };
     store.set("wetter.place", place);
     if (lastRender) render(...lastRender);
     return true;
@@ -466,7 +474,8 @@
   }
   async function setHome(){
     if (isLive(place) && !await fixLive()) return;
-    home = { name: place.name, admin1: place.admin1 || "", cc: place.cc || "", latitude: place.latitude, longitude: place.longitude, elevation: place.elevation };
+    const { live, ...rest } = place;
+    home = { ...rest, admin1: rest.admin1 || "", cc: rest.cc || "" };
     store.set("wetter.home", home);
     if (!favs.some(f => sameP(f, home))) { favs.unshift(home); store.set("wetter.favs", favs); renderFavs(); }
     renderStar();
@@ -762,7 +771,7 @@
     <div class="card">
       <div class="now">
         <div>
-          <div class="place">${isLive(place) ? "📍 " : ""}${esc(placeLabel(place))}${flag(place.cc)} <button id="star" class="star" type="button">☆</button> <button id="home" class="star" type="button">🏠</button></div>
+          <div class="place">${isLive(place) ? "📍 " : place.own ? "📌 " : ""}${esc(placeLabel(place))}${flag(place.cc)} <button id="star" class="star" type="button">☆</button> <button id="home" class="star" type="button">🏠</button></div>
           <div class="sub">${esc(wText(c.weather_code))} · Stand ${esc(updated)} · ${fmt(elev)} m</div>
           ${locLineHtml()}
           <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
@@ -1037,7 +1046,8 @@
     if (!isGps(home) && !list.some(f => sameP(f, home))) list.unshift(home);
     if (!list.length) list.push(DEFAULT);
     const hi = Math.max(0, list.findIndex(f => sameP(f, home)));
-    const data = [hi, list.map(f => [f.name, f.admin1 || "", +(+f.latitude).toFixed(4), +(+f.longitude).toFixed(4), ...(f.cc && f.cc !== "AT" ? [f.cc] : [])])];
+    const data = [hi, list.map(f => [f.name, f.admin1 || "", +(+f.latitude).toFixed(4), +(+f.longitude).toFixed(4),
+      ...(f.own ? [f.cc || "", Math.round(f.acc || 0)] : f.cc && f.cc !== "AT" ? [f.cc] : [])])];
     return APP_URL + "#f=" + b64e(JSON.stringify(data));
   }
   function parseLink(){
@@ -1045,7 +1055,8 @@
     try {
       const [hi, arr] = JSON.parse(b64d(m[1]));
       const list = arr.filter(a => typeof a[0] === "string" && ok(a[2]) && ok(a[3]) && Math.abs(a[2]) <= 90 && Math.abs(a[3]) <= 180)
-        .map(a => ({ name: a[0].slice(0, 80), admin1: String(a[1] || "").slice(0, 80), cc: /^[A-Z]{2}$/.test(a[4] || "") ? a[4] : "", latitude: a[2], longitude: a[3] }));
+        .map(a => ({ name: a[0].slice(0, 80), admin1: String(a[1] || "").slice(0, 80), cc: /^[A-Z]{2}$/.test(a[4] || "") ? a[4] : "", latitude: a[2], longitude: a[3],
+          ...(a.length > 5 ? { own: true, ...(a[5] > 0 ? { acc: Math.min(a[5] | 0, 100000) } : {}) } : {}) }));
       if (!list.length) return null;
       return { home: list[Math.min(Math.max(0, hi | 0), list.length - 1)], favs: list };
     } catch { return null; }

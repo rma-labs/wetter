@@ -31,8 +31,8 @@ test("Favoriten: Stern, Startort, Zurücksetzen, Umsortieren", async () => {
   try {
     await app.pick("Wörgl"); app.d.getElementById("star").click(); app.d.getElementById("home").click();
     await app.pick("Linz"); app.d.getElementById("star").click();
-    assert.deepEqual(app.chips(), ["Wien", "Wörgl", "Linz", "↕"]);
-    // Umsortieren über ↕ und ◀
+    assert.deepEqual(app.chips(), ["Wien", "Wörgl", "Linz", "✏️"]);
+    // Bearbeiten über ✏️ und ◀
     const chips = () => [...app.d.querySelectorAll("#favs .chip")];
     chips().pop().click();
     chips()[0].click(); // im Bearbeiten-Modus: Tipp auf Namen wählt keinen Ort
@@ -71,17 +71,20 @@ test("Teilen per Link: benannte Orte ja, Live-Standort nein, Übernahme ja/nein,
   try {
     assert.match(yes.text("#importBanner"), /Startort: Wörgl/);
     yes.d.getElementById("impYes").click(); await new Promise(r => setTimeout(r, 80));
-    assert.deepEqual(yes.chips().filter(c => c !== "↕"), ["Linz", "Wörgl", "Wien", "Wanstead", "Hütte"], "ergänzt, ohne Doppelte, ohne Live-Standort");
+    assert.deepEqual(yes.chips().filter(c => c !== "✏️"), ["Linz", "Wörgl", "Wien", "Wanstead", "Hütte"], "ergänzt, ohne Doppelte, ohne Live-Standort");
     assert.equal(yes.w.location.hash, "");
     assert.match(yes.text(".place"), /^Wörgl/);
     const gb = JSON.parse(yes.storage()["wetter.favs"]).find(f => f.name === "Wanstead");
     assert.equal(gb.cc, "GB");
+    const hut = JSON.parse(yes.storage()["wetter.favs"]).find(f => f.name === "Hütte");
+    assert.equal(hut.own, true, "📌-Kennzeichen kommt mit"); assert.equal(hut.acc, 20);
+    assert.equal(gb.own, undefined);
   } finally { yes.close(); }
 
   const no = await openApp({ url: link, storage: friendFavs });
   try {
     no.d.getElementById("impNo").click();
-    assert.deepEqual(no.chips().filter(c => c !== "↕"), ["Linz", "Wörgl"]);
+    assert.deepEqual(no.chips().filter(c => c !== "✏️"), ["Linz", "Wörgl"]);
   } finally { no.close(); }
 
   for (const bad of ["#f=kaputt!!", "#f=eyJhIjoxfQ"]) {

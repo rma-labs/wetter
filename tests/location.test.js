@@ -117,17 +117,22 @@ test("☆ / 🏠 auf dem Live-Standort: nur mit Namen als festen Ort merken", as
     assert.deepEqual(app.chips(), ["Wien"]); assert.match(app.text(".place"), /^📍/);
 
     app.d.getElementById("star").click(); await app.answer("Hütte");
-    assert.deepEqual(app.chips(), ["Wien", "Hütte", "↕"]);
-    assert.match(app.text(".place"), /^Hütte/);
+    assert.deepEqual(app.chips(), ["Wien", "Hütte", "✏️"]);
+    assert.match(app.text(".place"), /^📌 Hütte/);
+    assert.equal(app.text("#locLine"), "Gemerkter GPS-Standort · Genauigkeit ±20 m");
     assert.ok(!app.d.getElementById("locBtn").classList.contains("active"));
     const h = JSON.parse(app.storage()["wetter.favs"]).find(f => f.name === "Hütte");
-    assert.equal(h.latitude, 46.1234); assert.equal(h.own, true); assert.equal(h.live, undefined);
+    assert.equal(h.latitude, 46.1234); assert.equal(h.own, true); assert.equal(h.acc, 20); assert.equal(h.live, undefined);
 
     app.gps.position = { latitude: 46.3, longitude: 14.5678 };
     await app.locate();
     app.d.getElementById("home").click(); await app.answer("Zuhause");
-    assert.equal(JSON.parse(app.storage()["wetter.home"]).name, "Zuhause");
-    assert.deepEqual(app.chips(), ["Zuhause", "Wien", "Hütte", "↕"]);
+    const home = JSON.parse(app.storage()["wetter.home"]);
+    assert.equal(home.name, "Zuhause"); assert.equal(home.own, true); assert.equal(home.acc, 20);
+    // ein gesuchter Ort hat weder 📌 noch Genauigkeitszeile
+    app.d.querySelectorAll("#favs .chip")[1].click(); await wait(80);
+    assert.match(app.text(".place"), /^Wien/); assert.equal(app.d.getElementById("locLine"), null);
+    assert.deepEqual(app.chips(), ["Zuhause", "Wien", "Hütte", "✏️"]);
   } finally { app.close(); }
 });
 
@@ -151,8 +156,9 @@ test("alte eingefrorene „Mein Standort“-Favoriten werden zu „Gemerkter Sta
   const old1 = { name: "Mein Standort", admin1: "", latitude: 46.6, longitude: 14.3 }, old2 = { ...old1, latitude: 47.2, longitude: 13.1 };
   const app = await openApp({ storage: { "wetter.favs": [F("Wien", 48.2), old1, old2], "wetter.home": old1, "wetter.place": F("Wien", 48.2) } });
   try {
-    assert.deepEqual(app.chips(), ["Wien", "Gemerkter Standort", "Gemerkter Standort 2", "↕"]);
+    assert.deepEqual(app.chips(), ["Wien", "Gemerkter Standort", "Gemerkter Standort 2", "✏️"]);
     assert.equal(JSON.parse(app.storage()["wetter.home"]).name, "Gemerkter Standort");
+    assert.equal(JSON.parse(app.storage()["wetter.home"]).own, true);
     assert.equal(app.gps.calls.length, 0, "kein Live-Standort → keine Ortung");
   } finally { app.close(); }
   const b = await openApp({ storage: { "wetter.place": old1 } });
@@ -169,5 +175,14 @@ test("Offline-Speicher: Live-Standorte verdrängen keine Favoriten", async () =>
     assert.ok(keys.length <= 6);
     assert.ok(keys.includes("48.200,14.000") && keys.includes("47.070,14.000"), "Wien und Graz noch offline verfügbar");
     assert.ok(keys.includes("46.250,14.000"), "aktueller Ort gespeichert");
+  } finally { app.close(); }
+});
+
+test("gemerkter Ort mit ungenauer Position: Warnung bleibt sichtbar", async () => {
+  const app = await openApp({ position: { latitude: 46.5, longitude: 14.2, accuracy: 2100 } });
+  try {
+    await app.locate();
+    app.d.getElementById("star").click(); await app.answer("Alm");
+    assert.match(app.text("#locLine"), /^⚠ Gemerkter GPS-Standort, ungenau \(±2,1 km\)/);
   } finally { app.close(); }
 });
