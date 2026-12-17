@@ -71,8 +71,8 @@ test("Stundengrafik: Schnee weiß in cm, Schneeregen hellblau, Regen blau in mm"
   const app = await openApp({ forecast: () => forecast({ hourly: {
     precipitation: i => ({ 12: 1, 14: 0.8, 16: 1 })[i] || 0, snowfall: i => ({ 12: 0.7, 16: 0.3 })[i] || 0 } }) });
   try {
-    const bars = [...app.d.querySelectorAll(".hourly svg rect.bar")].map(r => r.getAttribute("fill"));
-    assert.deepEqual(bars, ["#e8f1ff", "#4fc3f7", "#a9c8f0"]);
+    const bars = [...app.d.querySelectorAll(".hourly svg rect.pbar")].map(r => r.getAttribute("fill"));
+    assert.deepEqual(bars, ["#ffffff", "#4fc3f7", "#bcd6f5"]);
     const t = app.chartTexts().map(norm);
     assert.ok(t.includes("0,7 cm")); assert.ok(t.includes("0,8")); assert.ok(t.includes("1,0"));
   } finally { app.close(); }
@@ -129,5 +129,18 @@ test("Nebel-Symbol halbtransparent (Hauptkarte, Grafik)", async () => {
   try {
     assert.equal(app.d.querySelector(".now .icon span").getAttribute("style"), "opacity:0.55");
     assert.equal(app.d.querySelector(".hourly svg tspan").getAttribute("opacity"), "0.55");
+  } finally { app.close(); }
+});
+
+test("Schutz: Klassen in der Stundengrafik überschneiden sich nicht mit Stilregeln der Seite", async () => {
+  // Hintergrund: ein Regenbalken mit Klasse „bar“ bekam per CSS die 6-px-Höhe des Temperaturbalkens der 7-Tage-Liste
+  const app = await openApp({ forecast: () => forecast({ hourly: { precipitation: i => i === 12 ? 1 : 0 } }) });
+  try {
+    const css = [...app.d.querySelectorAll("style")].map(s => s.textContent).join("\n");
+    const cssClasses = new Set([...css.matchAll(/\.([a-zA-Z][\w-]*)/g)].map(m => m[1]));
+    const svgClasses = new Set([...app.d.querySelectorAll(".hourly svg [class]")].flatMap(e => e.getAttribute("class").split(/\s+/)));
+    const clash = [...svgClasses].filter(c => cssClasses.has(c));
+    assert.deepEqual(clash, [], "gleichnamige Klassen: " + clash.join(", "));
+    assert.ok(app.d.querySelector(".hourly svg rect.pbar"));
   } finally { app.close(); }
 });

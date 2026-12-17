@@ -1295,9 +1295,10 @@
       if (mm >= 0.05) {
         // Schneeanteil: 1 mm Wasser ≈ 0,7 cm Schnee → weiß = Schnee (in cm), hellblau = Schneeregen, blau = Regen (in mm)
         const f = ok(x.sn) && x.sn > 0 ? Math.min(1, x.sn / 0.7 / mm) : 0;
-        const col = f >= 0.6 ? "#e8f1ff" : f >= 0.2 ? "#a9c8f0" : "#4fc3f7";
+        const col = f >= 0.6 ? "#ffffff" : f >= 0.2 ? "#bcd6f5" : "#4fc3f7";
         const hBar = Math.max(3, Math.sqrt(mm / maxMm) * barMax);
-        s += `<rect class="bar" x="${cx(i) - 9}" y="${barBase - hBar}" width="18" height="${hBar}" rx="3" fill="${col}" opacity=".85"/>`;
+        // Klasse „pbar“ (nicht „bar“: das ist der 6 px hohe Temperaturbalken der 7-Tage-Liste und würde per CSS die Höhe setzen)
+        s += `<rect class="pbar" x="${cx(i) - 9}" y="${barBase - hBar}" width="18" height="${hBar}" rx="3" fill="${col}" opacity="${f >= 0.6 ? .95 : .85}"/>`;
         const lbl = f >= 0.6 ? (x.sn >= 0.1 ? fmt1(x.sn) + "\u00A0cm" : "") : mm >= 0.2 ? fmt1(mm) : "";
         if (lbl) { s += `<text x="${cx(i)}" y="${barBase - Math.max(hBar, hi) - 3}" text-anchor="middle" font-size="9" fill="${col}">${lbl}</text>`;
           box(i, barBase - Math.max(hBar, hi) - 3, 9, lbl.replace("\u00A0", " ")); }
