@@ -6,7 +6,7 @@ const { openApp, forecast } = require("./helpers");
 test("Zeitraum 24/48 h und Schritt 1/3 h, Tageslinien", async () => {
   const app = await openApp({ forecast: () => forecast({ hourly: { precipitation: 0.5 } }) }); // jetzt = 10 Uhr
   try {
-    const lines = () => [...app.d.querySelector(".hourly svg").children].filter(n => n.tagName === "line").length;
+    const lines = () => app.d.querySelectorAll(".hourly svg .midnight").length;
     assert.equal(app.hourLabels().length, 25); assert.equal(app.hourLabels()[0], "Jetzt"); assert.equal(lines(), 1);
     app.d.querySelector('[data-step="3"]').click();
     assert.equal(app.hourLabels().length, 8);
@@ -106,5 +106,17 @@ test("ohne Sonnenzeiten: Nacht stundenweise nach Tag/Nacht-Kennung", async () =>
   try {
     const nights = [...app.d.querySelectorAll(".hourly svg rect.night")].map(r => [+r.getAttribute("x"), +r.getAttribute("width")]);
     assert.deepEqual(nights, [[7 * 46, 15 * 46]]);
+  } finally { app.close(); }
+});
+
+test("Mitternacht: Band hinter der Spalte „00“, in 3-h-Schritten Linie an der genauen Stelle", async () => {
+  const app = await openApp(); // jetzt = 10 Uhr
+  try {
+    const mid = () => [...app.d.querySelectorAll(".hourly svg .midnight")].map(e => e.tagName === "rect" ? ["Band", +e.getAttribute("x"), +e.getAttribute("width")] : ["Linie", +e.getAttribute("x1")]);
+    assert.deepEqual(mid(), [["Band", 14 * 46 + 23 - 14, 28]], "„00“ ist die 15. Spalte (10 + 14 Stunden)");
+    app.d.querySelector('[data-step="3"]').click();   // Spalten 10, 13, 16, 19, 22, 01, 04, 07 → 0 Uhr liegt zwischen 22 und 01
+    assert.deepEqual(mid(), [["Linie", Math.round((14 / 3 * 46 + 23) * 10) / 10]]);
+    app.d.querySelector('[data-step="1"]').click(); app.d.querySelector('[data-range="48"]').click();
+    assert.equal(mid().filter(m => m[0] === "Band").length, 2, "48 h: zwei Mitternächte");
   } finally { app.close(); }
 });
