@@ -93,11 +93,13 @@
   /* Live-Standort: Genauigkeit / Status unter dem Ortsnamen */
   .locline{font-size:.8rem;margin-top:3px;color:var(--muted)}
   /* Live-Standort: der Pin „sendet“ – ein Ring geht wie ein GPS-Signal unter ihm auf */
-  .livepin{position:relative;display:inline-block}
-  .livepin::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:5px;margin-left:-6px;border-radius:50%;
-    border:2px solid #ef4444;animation:pinping 1.8s ease-out infinite;pointer-events:none}
-  @keyframes pinping{0%{transform:scale(.4);opacity:.9}100%{transform:scale(2.8);opacity:0}}
-  @media (prefers-reduced-motion: reduce){.livepin::after{animation:none;transform:scale(1.7);opacity:.55}}
+  /* line-height:1 → das Kästchen entspricht der Pin-Grafik, der Ring sitzt so auf jedem Gerät an der Spitze (in em = mitskalierend) */
+  .livepin{position:relative;display:inline-block;line-height:1}
+  .livepin::after{content:"";position:absolute;left:50%;bottom:-.1em;width:.7em;height:.3em;margin-left:-.35em;border-radius:50%;
+    border:1.5px solid #ef4444;animation:pinping 1.8s ease-out infinite;pointer-events:none;box-sizing:border-box}
+  @keyframes pinping{0%{transform:scale(.4);opacity:.9}100%{transform:scale(2.2);opacity:0}}
+  /* Bewegung reduziert: kleiner, ruhender Ring direkt an der Spitze */
+  @media (prefers-reduced-motion: reduce){.livepin::after{animation:none;transform:none;opacity:.65}}
   .locline.warn{color:var(--accent)}
   .notice{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--accent);padding:10px 14px}
   /* Namensdialog (Standort merken, Favorit umbenennen) */
