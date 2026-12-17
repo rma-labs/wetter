@@ -32,7 +32,7 @@ test("Inversion: Einzelmodell, Konsens ab 2 Modellen, nicht über 1000 m", async
 test("Sonnenstunden und UV-Index (UV erst ab 3)", async () => {
   const app = await openApp({ forecast: () => forecast({ daily: { sunshine_duration: [0, 9000, 18000, 0, 0, 0, 0], uv_index_max: [1, 1, 6.4, 1, 1, 1, 1] } }) });
   try {
-    const s = [...app.d.querySelectorAll(".day .suninfo")].map(x => x.textContent);
+    const s = [...app.d.querySelectorAll(".day .suninfo")].map(x => x.textContent.replace(/\s+/g, " "));
     assert.deepEqual(s.slice(0, 3), ["☀ 0 h Sonne", "☀ 2,5 h Sonne", "☀ 5 h Sonne · UV 6"]);
   } finally { app.close(); }
 });
@@ -73,5 +73,17 @@ test("Trefferquote: Fehler pro Modell, Konsens, Regentage", async () => {
     const rows = [...app.d.querySelectorAll("#skillBox tr")].slice(1).map(r => r.textContent.replace(/\s+/g, " ").trim());
     assert.deepEqual(rows, ["ICON ±1,0° 7 von 7", "ECMWF ±2,0° 6 von 7", "GFS ±3,0° 6 von 7", "Météo-Fr. – –", "Konsens ±0,7° 7 von 7"]);
     assert.equal(app.d.querySelector("#skillBox tr.mean td:nth-child(2)").getAttribute("style"), "color:#8be0b4", "kleinster Fehler grün");
+  } finally { app.close(); }
+});
+
+test("Zahlen mit Dezimalkomma, Zahl und Einheit bleiben zusammen", async () => {
+  const app = await openApp({ forecast: () => forecast({ elevation: 450, current: { precipitation: 0.4 },
+    hourly: { freezing_level_height: 1600, precipitation: 1, snowfall: 0.4 }, daily: { precipitation_sum: [4.5, 0, 0, 0, 0, 0, 0] } }) });
+  try {
+    const tiles = [...app.d.querySelectorAll(".grid b")].map(b => b.textContent);
+    assert.ok(tiles.includes("0,4\u00A0mm")); assert.ok(tiles.includes("10,0\u00A0cm"));
+    assert.ok(tiles.includes("❄ 1\u00A0300\u00A0m"), "Tausender und Einheit ohne Umbruch");
+    assert.match(app.d.querySelector(".day .rainp").textContent, /4,5\u00A0mm/);
+    assert.match(app.d.querySelector(".day .snowl").textContent, /1\u00A0300\u00A0m/);
   } finally { app.close(); }
 });

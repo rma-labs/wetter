@@ -10,7 +10,7 @@ test("Zeitraum 24/48 h und Schritt 1/3 h, Tageslinien", async () => {
     assert.equal(app.hourLabels().length, 25); assert.equal(app.hourLabels()[0], "Jetzt"); assert.equal(lines(), 1);
     app.d.querySelector('[data-step="3"]').click();
     assert.equal(app.hourLabels().length, 8);
-    assert.ok(app.chartTexts().includes("1.5"), "3-h-Regen = Summe");
+    assert.ok(app.chartTexts().includes("1,5"), "3-h-Regen = Summe, mit Dezimalkomma");
     app.d.querySelector('[data-range="48"]').click();
     assert.equal(app.hourLabels().length, 16); assert.match(app.text("#chartCard"), /Nächste 48 Stunden/);
     app.d.querySelector('[data-step="1"]').click();
@@ -50,8 +50,34 @@ test("Konsens zeigt Spitzenwerte einzelner Modelle (Böen, Regen)", async () => 
   try {
     assert.match(app.text(".grid"), /Böen · bis 90/);
     assert.ok(app.chartTexts().includes("B 45–90"));
-    assert.ok([...app.d.querySelectorAll(".hourly rect[stroke-dasharray] title")].some(t => t.textContent === "bis 6.0 mm"));
+    assert.ok([...app.d.querySelectorAll(".hourly rect[stroke-dasharray] title")].some(t => t.textContent === "bis 6,0 mm"));
     await app.model("icon_seamless");
     assert.doesNotMatch(app.text(".grid"), /bis \d/, "im Einzelmodell keine Spitzenwerte");
+  } finally { app.close(); }
+});
+
+test("trockener Zeitraum: Regenbereich eingeklappt, Wahrscheinlichkeit erst ab 10 %", async () => {
+  const dry = await openApp({ forecast: () => forecast({ hourly: { precipitation_probability: 5 }, daily: { precipitation_probability_max: 5 } }) });
+  const wet = await openApp({ forecast: () => forecast({ hourly: { precipitation: i => i === 14 ? 0.8 : 0, precipitation_probability: i => i === 14 ? 60 : 5 } }) });
+  try {
+    const h = a => +a.d.querySelector(".hourly svg").getAttribute("height");
+    assert.ok(h(dry) < h(wet), "ohne Regen niedriger");
+    assert.ok(!dry.chartTexts().some(t => t.endsWith("%")), "keine 5-%-Angaben");
+    assert.deepEqual(wet.chartTexts().filter(t => t.endsWith("%")), ["60%"]);
+    assert.equal(dry.text(".day .rainp"), "", "auch in der 7-Tage-Liste keine 10-%-Angabe darunter");
+  } finally { dry.close(); wet.close(); }
+});
+
+test("Legenden sind eingeklappt und lassen sich aufklappen", async () => {
+  const app = await openApp();
+  try {
+    const btn = () => app.d.querySelector('.legbtn[data-leg="chart"]'), body = () => app.d.querySelector('[data-legbody="chart"]');
+    assert.equal(btn().textContent, "ⓘ Legende"); assert.equal(body().hidden, true);
+    btn().click();
+    assert.equal(body().hidden, false); assert.match(body().textContent, /Balken = Niederschlag/);
+    app.d.querySelector('[data-step="3"]').click();
+    assert.equal(body().hidden, false, "bleibt beim Neuzeichnen offen");
+    btn().click(); assert.equal(body().hidden, true);
+    assert.equal(app.d.querySelectorAll(".legbtn").length >= 3, true, "auch 7 Tage und Modellvergleich");
   } finally { app.close(); }
 });

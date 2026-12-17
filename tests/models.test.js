@@ -49,7 +49,7 @@ test("Prognosesicherheit: Bewertung, Begründung und Ampel pro Tag", async () =>
     const dots = [...app.d.querySelectorAll(".day .sub span[title]")].map(s => s.title);
     assert.deepEqual(dots.slice(0, 3), ["Prognose eher sicher", "Prognose unsicher", "Prognose unsicher"]);
     app.d.querySelectorAll(".day")[1].click();
-    assert.match(app.text("#chartCard + .sub"), /Regen: 0\.0 bis 8\.0 mm/);
+    assert.match(app.text("#chartCard + .sub"), /Regen: 0,0 bis 8,0 mm/);
     app.d.querySelectorAll(".day")[2].click();
     assert.match(app.text("#chartCard + .sub"), /Temperatur: Modelle bis 5° auseinander/);
   } finally { app.close(); }
