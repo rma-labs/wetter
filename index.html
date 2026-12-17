@@ -101,6 +101,7 @@
   /* Bewegung reduziert: kleiner, ruhender Ring direkt an der Spitze */
   @media (prefers-reduced-motion: reduce){.livepin::after{animation:none;transform:none;opacity:.65}}
   .locline.warn{color:var(--accent)}
+  .livetag{color:#ef4444;font-weight:600}
   .notice{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--accent);padding:10px 14px}
   /* Namensdialog (Standort merken, Favorit umbenennen) */
   .dlg{position:fixed;inset:0;background:rgba(5,10,20,.65);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
@@ -373,8 +374,9 @@
         warn = true;
       } else txt = [ok(place.acc) ? "Genauigkeit " + fmtAcc(place.acc) : "", old].filter(Boolean).join(" · ");
     }
-    if (!txt) return "";
-    return `<div id="locLine" class="locline${warn ? " warn" : ""}">${esc(txt)}${locErr && !locating ? ' <button id="locRetry" class="linkbtn" type="button">↻ erneut</button>' : ""}</div>`;
+    // „● Live“-Marke, außer wenn die Ortung fehlgeschlagen ist (dann stimmt „live“ gerade nicht)
+    const tag = locErr && !locating ? "" : '<span class="livetag">● Live</span>';
+    return `<div id="locLine" class="locline${warn ? " warn" : ""}">${tag}${tag && txt ? " · " : ""}${esc(txt)}${locErr && !locating ? ' <button id="locRetry" class="linkbtn" type="button">↻ erneut</button>' : ""}</div>`;
   }
   function renderLoc(){
     const b = document.getElementById("locBtn");

@@ -15,7 +15,7 @@ test("📍 fragt genaues GPS an (max. 30 s alt) und zeigt die Genauigkeit", asyn
     assert.equal(o.enableHighAccuracy, true);
     assert.ok(o.maximumAge <= 30000, "keine alten Positionen");
     assert.match(app.text(".place"), /^📍 Mein Standort/);
-    assert.equal(app.text("#locLine"), "Genauigkeit ±20 m");
+    assert.equal(app.text("#locLine"), "● Live · Genauigkeit ±20 m");
     assert.ok(app.d.querySelector(".place .livepin"), "Live-Pin sendet");
     assert.ok(app.d.getElementById("locBtn").classList.contains("active"));
     assert.ok(app.calls.forecast.some(u => lat(u) === 46.1234));
@@ -27,7 +27,7 @@ test("ohne GPS: grobe Position als Notlösung, mit Hinweis auf Ungenauigkeit", a
   try {
     await app.locate();
     assert.equal(app.gps.calls.length, 2); assert.equal(app.gps.calls[1].enableHighAccuracy, false);
-    assert.match(app.text("#locLine"), /^⚠ Ungenau \(±2,1 km\): Seehöhe und Werte können abweichen/);
+    assert.match(app.text("#locLine"), /^● Live · ⚠ Ungenau \(±2,1 km\): Seehöhe und Werte können abweichen/);
     assert.ok(app.d.getElementById("locLine").classList.contains("warn"));
   } finally { app.close(); }
 });
@@ -63,7 +63,7 @@ test("kleine Bewegung (< 100 m) mit frischem Stand: kein neuer Abruf", async () 
     assert.equal(b.calls.forecast.length, 0);
     const p = JSON.parse(b.storage()["wetter.place"]);
     assert.equal(p.latitude, 46.1234, "Ort bleibt"); assert.equal(p.acc, 12, "Genauigkeit aktualisiert");
-    assert.equal(b.text("#locLine"), "Genauigkeit ±12 m");
+    assert.equal(b.text("#locLine"), "● Live · Genauigkeit ±12 m");
   } finally { b.close(); }
 });
 
@@ -71,12 +71,13 @@ test("Ortung fehlgeschlagen: alte Position mit Zeit, ↻ versucht es erneut", as
   const app = await openApp({ storage: { "wetter.place": live(46.6, 14.3, { at: Date.now() - 3 * 3600e3 }) }, position: { code: 2 } });
   try {
     assert.match(app.text("#locLine"), /^⚠ Standort derzeit nicht verfügbar .* – Position von \d\d:\d\d ↻ erneut$/);
+    assert.equal(app.d.querySelector("#locLine .livetag"), null, "kein „Live“, wenn die Ortung fehlschlägt");
     assert.ok(app.calls.forecast.every(u => lat(u) === 46.6), "Wetter für die letzte bekannte Position");
     const n = app.gps.calls.length;
     app.gps.position = { latitude: 46.61, longitude: 14.3 };
     app.d.getElementById("locRetry").click(); await wait(120);
     assert.ok(app.gps.calls.length > n);
-    assert.equal(app.text("#locLine"), "Genauigkeit ±20 m");
+    assert.equal(app.text("#locLine"), "● Live · Genauigkeit ±20 m");
   } finally { app.close(); }
 });
 
