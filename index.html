@@ -933,7 +933,7 @@
       ? `${wdLong.format(new Date(selDay + "T12:00:00Z"))}, ${selDay.slice(8, 10)}.${selDay.slice(5, 7)}. <button id="dayBack" class="seg" type="button" style="border:1px solid var(--line);border-radius:8px">✕ zurück</button>`
       : `Nächste ${range} Stunden`;
     let hrs = chartIdx.map(i => ({
-      date: h.time[i].slice(0, 10), t: h.time[i].slice(11, 13), temp: h.temperature_2m[i], pp: h.precipitation_probability?.[i],
+      date: h.time[i].slice(0, 10), t: h.time[i].slice(11, 13), ts: Date.parse(h.time[i] + "Z"), temp: h.temperature_2m[i], pp: h.precipitation_probability?.[i],
       mm: h.precipitation?.[i], sn: h.snowfall?.[i], code: h.weather_code[i], day: h.is_day?.[i] ?? 1,
       ws: h.wind_speed_10m?.[i], wg: h.wind_gusts_10m?.[i], wd: h.wind_direction_10m?.[i],
       wgMax: cons?.gustMax?.[i], mmMax: cons?.precMax?.[i],
@@ -955,7 +955,7 @@
     html += `<div class="card"><h2 id="chartCard" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${chartTitle}</span></h2>
       ${selDay && spread ? `<div class="sub" style="margin:-4px 0 10px"><span style="color:${CONF_DOT[spread.conf[dl.time.indexOf(selDay)]]}">●</span> ${CONF[spread.conf[dl.time.indexOf(selDay)]][1]} – ${esc(confReason(spread, dl.time.indexOf(selDay), (dl.snowfall_sum?.[dl.time.indexOf(selDay)] ?? 0) >= 0.5))}</div>` : ""}
       <div class="ctrl">${selDay ? "" : `<span>Zeitraum <span class="segs">${rseg(24)}${rseg(48)}</span></span>`}<span>Schritt <span class="segs">${seg(1)}${seg(3)}</span></span></div>
-      <div class="hourly">${hourlySVG(hrs, hrs.length <= 9, !selDay)}</div>
+      <div class="hourly">${hourlySVG(hrs, hrs.length <= 9, !selDay, dl.time.map((_, k) => [dl.sunrise?.[k], dl.sunset?.[k]]))}</div>
       ${legend("chart", `Balken = Niederschlag ${step === 3 ? "je 3 h" : "je Stunde"}: Regen blau (mm), Schnee weiß (cm), Schneeregen hellblau · Prozent = Wahrscheinlichkeit (ab 10 %) · Pfeil = Windrichtung, Zahl = Wind km/h, B = Böen · dunkler Hintergrund = Nacht${d.spread ? " · helles Band = Temperatur-Spanne der Modelle" : ""}${cons ? " · gestrichelt bzw. „B 45–70“ = höchster Einzelwert eines Modells" : ""}`)}</div>`;
 
     // 7 days
@@ -1213,7 +1213,8 @@
       hasUv ? `${hasSun ? " · " : ""}<span style="color:${uvCol}">UV\u00A0${Math.round(uv)}</span>` : ""}</div>`;
   }
 
-  function hourlySVG(hrs, fit, live = true){
+  // suns: [[Sonnenaufgang, Sonnenuntergang], …] je Tag als Ortszeit-Text („2026-12-17T07:45“)
+  function hourlySVG(hrs, fit, live = true, suns = []){
     // ohne Niederschlag im gezeigten Zeitraum den Platz für Regenbalken einsparen
     const wet = hrs.some(x => (x.mm || 0) >= 0.05 || (ok(x.mmMax) && x.mmMax >= 0.05)), sh = wet ? 0 : 46;
     const colW = 46, W = hrs.length * colW, TOP = 20, H = 248 + TOP - sh;
@@ -1227,12 +1228,23 @@
     // precip scale: at least 1 mm full height, sqrt so light rain stays visible
     const maxMm = Math.max(1, maxOf(hrs.flatMap(x => [x.mm || 0, x.mmMax || 0])));
     let head = `<svg ${fit ? `style="width:100%;max-width:${Math.round(W * 1.4)}px;height:auto;margin:auto"` : `width="${W}" height="${H}"`} viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">`;
-    // Nacht (Sonnenunter- bis -aufgang) dezent dunkler hinterlegen – zusammenhängende Nachtspalten als ein Band
-    for (let i = 0; i < hrs.length; i++) {
-      if (hrs[i].day !== 0) continue;
-      let j = i; while (j + 1 < hrs.length && hrs[j + 1].day === 0) j++;
-      head += `<rect class="night" x="${i * colW}" y="0" width="${(j - i + 1) * colW}" height="${H}" fill="#060c18" opacity=".35"/>`;
-      i = j;
+    // Nacht dezent dunkler hinterlegen – minutengenau ab Sonnenunter- bis Sonnenaufgang.
+    // Eine Spalte steht für die Uhrzeit in ihrer Mitte; Zeit → x linear über den Spaltenabstand.
+    const night = (x, w) => { const a = Math.max(0, x), b = Math.min(W, x + w);
+      if (b - a > 0.5) head += `<rect class="night" x="${a.toFixed(1)}" y="0" width="${(b - a).toFixed(1)}" height="${H}" fill="#060c18" opacity=".35"/>`; };
+    const sun = suns.map(([r, st]) => [Date.parse(r + "Z"), Date.parse(st + "Z")]);
+    if (sun.length && sun.every(([r, st]) => ok(r) && ok(st)) && ok(hrs[0].ts)) {
+      const stepMs = hrs.length > 1 ? hrs[1].ts - hrs[0].ts : 3600e3;
+      const xOf = t => (t - hrs[0].ts) / stepMs * colW + colW / 2;
+      night(-1e6, xOf(sun[0][0]) + 1e6);                                        // vor dem ersten Sonnenaufgang
+      sun.forEach(([, st], k) => night(xOf(st), (k + 1 < sun.length ? xOf(sun[k + 1][0]) : 1e9) - xOf(st)));
+    } else {
+      // Ersatz ohne Sonnenzeiten: ganze Stundenspalten nach Tag/Nacht-Kennung
+      for (let i = 0; i < hrs.length; i++) {
+        if (hrs[i].day !== 0) continue;
+        let j = i; while (j + 1 < hrs.length && hrs[j + 1].day === 0) j++;
+        night(i * colW, (j - i + 1) * colW); i = j;
+      }
     }
     // time labels on top, day boundary (0 Uhr) as a subtle vertical line
     hrs.forEach((x, i) => {

@@ -71,7 +71,7 @@ test("Stundengrafik: Schnee weiß in cm, Schneeregen hellblau, Regen blau in mm"
   const app = await openApp({ forecast: () => forecast({ hourly: {
     precipitation: i => ({ 12: 1, 14: 0.8, 16: 1 })[i] || 0, snowfall: i => ({ 12: 0.7, 16: 0.3 })[i] || 0 } }) });
   try {
-    const bars = [...app.d.querySelectorAll(".hourly svg rect:not([stroke-dasharray])")].map(r => r.getAttribute("fill"));
+    const bars = [...app.d.querySelectorAll(".hourly svg rect:not([stroke-dasharray]):not(.night)")].map(r => r.getAttribute("fill"));
     assert.deepEqual(bars, ["#e8f1ff", "#4fc3f7", "#a9c8f0"]);
     const t = app.chartTexts().map(norm);
     assert.ok(t.includes("0,7 cm")); assert.ok(t.includes("0,8")); assert.ok(t.includes("1,0"));

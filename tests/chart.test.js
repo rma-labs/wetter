@@ -82,16 +82,29 @@ test("Legenden sind eingeklappt und lassen sich aufklappen", async () => {
   } finally { app.close(); }
 });
 
-test("Nacht dezent dunkler hinterlegt (1 h, 3 h und gewählter Tag)", async () => {
-  // hell von 8 bis 17 Uhr; jetzt = 10 Uhr → Spalten 17:00 bis 07:00 sind Nacht
-  const app = await openApp({ forecast: () => forecast({ hourly: { is_day: i => (i % 24) >= 8 && (i % 24) < 17 ? 1 : 0 } }) });
+test("Nacht minutengenau ab Sonnenuntergang bis Sonnenaufgang (1 h, 3 h, gewählter Tag)", async () => {
+  // Testdaten: Sonnenaufgang 07:40, -untergang 16:20; jetzt = 10 Uhr; eine Spalte = Uhrzeit in ihrer Mitte (46 px)
+  const app = await openApp();
   try {
     const nights = () => [...app.d.querySelectorAll(".hourly svg rect.night")].map(r => [+r.getAttribute("x"), +r.getAttribute("width")]);
-    assert.deepEqual(nights(), [[7 * 46, 15 * 46]], "ein zusammenhängendes Band 17–07 Uhr");
+    const px = (h, step = 1) => h / step * 46 + 23;          // Stunden seit Spalte 0 → x
+    const r1 = v => Math.round(v * 10) / 10;
+    // heute 16:20 (6⅓ h nach 10 Uhr) bis morgen 07:40 (21⅔ h)
+    assert.deepEqual(nights(), [[r1(px(19 / 3)), r1(px(65 / 3) - px(19 / 3))]]);
     app.d.querySelector('[data-step="3"]').click();
-    assert.deepEqual(nights(), [[3 * 46, 5 * 46]]);
+    assert.deepEqual(nights(), [[r1(px(19 / 3, 3)), r1(px(65 / 3, 3) - px(19 / 3, 3))]]);
     app.d.querySelector('[data-step="1"]').click();
     app.d.querySelectorAll(".day")[1].click();
-    assert.deepEqual(nights(), [[0, 8 * 46], [17 * 46, 7 * 46]], "Tagesansicht: Nacht am Anfang und am Ende");
+    // Tagesansicht ab 0 Uhr: Nacht bis 07:40 und ab 16:20 bis Tagesende
+    assert.deepEqual(nights(), [[0, r1(px(23 / 3))], [r1(px(49 / 3)), r1(24 * 46 - px(49 / 3))]]);
+  } finally { app.close(); }
+});
+
+test("ohne Sonnenzeiten: Nacht stundenweise nach Tag/Nacht-Kennung", async () => {
+  const app = await openApp({ forecast: () => { const f = forecast({ hourly: { is_day: i => (i % 24) >= 8 && (i % 24) < 17 ? 1 : 0 } });
+    f.daily.sunrise = f.daily.sunrise.map(() => null); f.daily.sunset = f.daily.sunset.map(() => null); return f; } });
+  try {
+    const nights = [...app.d.querySelectorAll(".hourly svg rect.night")].map(r => [+r.getAttribute("x"), +r.getAttribute("width")]);
+    assert.deepEqual(nights, [[7 * 46, 15 * 46]]);
   } finally { app.close(); }
 });
