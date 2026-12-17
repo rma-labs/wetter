@@ -249,7 +249,10 @@
     95:["Gewitter","⛈️"],96:["Gewitter mit Hagel","⛈️"],99:["Starkes Gewitter mit Hagel","⛈️"]
   };
   const wText = c => (WMO[c] || ["–"])[0];
-  const wIcon = (c, day = 1) => { const w = WMO[c]; if (!w) return "❔"; return (!day && w[2]) ? w[2] : w[1]; };
+  // Nebel-Emoji ist ein volles graues Kästchen → halbtransparent, wirkt so leichter (svg: in der Grafik als <tspan>)
+  const FOG_OP = .55;
+  const wIcon = (c, day = 1, svg = false) => { const w = WMO[c]; if (!w) return "❔"; const e = (!day && w[2]) ? w[2] : w[1];
+    return c === 45 || c === 48 ? (svg ? `<tspan opacity="${FOG_OP}">${e}</tspan>` : `<span style="opacity:${FOG_OP}">${e}</span>`) : e; };
 
   const DIRS = ["N","NO","O","SO","S","SW","W","NW"];
   const dirName = deg => deg == null ? "" : DIRS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
@@ -891,7 +894,7 @@
       <div class="alertnote">Aus den Modelldaten berechnet – keine amtliche Warnung.</div></div>`;
     const summary = summaryText(h, dl, start);
     html += `
-    <div class="card">
+    <div class="card hero" style="${moodBg(c.weather_code, c.is_day)}">
       <div class="now">
         <div>
           <div class="place">${isLive(place) ? '<span class="livepin" title="Live-Standort">📍</span> ' : place.own ? "📍 " : ""}${esc(placeLabel(place))}${flag(place.cc)} <button id="star" class="star" type="button">☆</button> <button id="home" class="star" type="button">🏠</button></div>
@@ -1152,6 +1155,21 @@
   const CAT = c => !ok(c) ? null : c >= 95 ? "storm" : isSnowCode(c) ? "snow" : (c >= 51 && c <= 67) || (c >= 80 && c <= 82) ? "rain"
     : c === 45 || c === 48 ? "fog" : c === 3 ? "cloudy" : c === 2 ? "partly" : "sun";
   const WETCAT = { rain: 1, snow: 1, storm: 1 };
+  // Stimmungshintergrund der Hauptkarte: Schein oben rechts (hinter dem Symbol) + leichter Farbton, je nach Wetter und Tageszeit
+  // [Farbe, Stärke des Lichthofs ums Symbol, Stärke des Farbtons über der Karte]
+  const MOOD = { sun: ["255,204,77", .34, .05], partly: ["255,214,120", .24, .04], cloudy: ["180,195,215", .16, .05],
+                 fog: ["210,220,230", .20, .07], rain: ["79,195,247", .24, .09], snow: ["232,241,255", .26, .08], storm: ["167,139,250", .28, .10] };
+  function moodBg(code, day){
+    const cat = CAT(code) || "cloudy";
+    let [rgb, glow, t] = MOOD[cat], tint = `rgba(${rgb},${t})`;
+    if (day === 0) {             // Nacht: tiefblau; bei klarem Himmel mattes „Mondlicht“
+      if (cat === "sun" || cat === "partly") { rgb = "150,170,255"; glow = .16; } else glow *= .7;
+      tint = "rgba(30,45,110,.35)";
+    }
+    // Lichthof mit fester Größe um das Symbol (oben rechts), unabhängig von der Kartenhöhe
+    return `background:radial-gradient(circle 170px at calc(100% - 44px) 85px, rgba(${rgb},${glow}) 0%, rgba(${rgb},0) 100%),`
+         + `linear-gradient(160deg, ${tint} 0%, transparent 60%),var(--card)`;
+  }
   const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
   // Liefert bis zu zwei beschriftete Zeilen: [{label: "Heute" | "Heute Nacht" | "Morgen", text}]
   function summaryText(h, dl, start){
@@ -1294,7 +1312,7 @@
       if (ok(x.wg)) { const gl = `B ${fmt(x.wg)}${gustHi(x.wg, x.wgMax) ? "–" + fmt(x.wgMax) : ""}`;
         s += `<text x="${cx(i)}" y="${gustTxt}" text-anchor="middle" font-size="9.5" fill="${windCol(gustHi(x.wg, x.wgMax) ?? x.wg)}">${gl}</text>`;
         box(i, gustTxt, 9.5, gl); }
-      s += `<text x="${cx(i)}" y="22" text-anchor="middle" font-size="17">${wIcon(x.code, x.day)}</text>`;
+      s += `<text x="${cx(i)}" y="22" text-anchor="middle" font-size="17">${wIcon(x.code, x.day, true)}</text>`;
       boxes[i].push({ y0: 6, y1: 27, hw: 11 });
     });
     const pts = hrs.map((x, i) => `${cx(i)},${y(x.temp).toFixed(1)}`).join(" ");

@@ -111,3 +111,23 @@ test("Satz: Wetterwechsel morgen früh ist eindeutig „Morgen“ zugeordnet, Te
     assert.equal(app.d.querySelector(".summary b").textContent, "Heute:");
   } finally { app.close(); }
 });
+
+test("Stimmungshintergrund je nach Wetter und Tageszeit", async () => {
+  const bg = async (code, day) => {
+    const app = await openApp({ forecast: () => forecast({ current: { weather_code: code, is_day: day } }) });
+    try { return app.d.querySelector(".card.hero").getAttribute("style"); } finally { app.close(); }
+  };
+  assert.match(await bg(0, 1), /255,204,77/, "Sonne: golden");
+  assert.match(await bg(63, 1), /79,195,247/, "Regen: blau");
+  assert.match(await bg(73, 1), /232,241,255/, "Schnee: eisig");
+  assert.match(await bg(0, 0), /150,170,255.*30,45,110/, "Nacht klar: Mondlicht und tiefblau");
+  assert.match(await bg(45, 1), /radial-gradient\(circle 170px at calc\(100% - 44px\) 85px/, "Lichthof hinter dem Symbol");
+});
+
+test("Nebel-Symbol halbtransparent (Hauptkarte, Grafik)", async () => {
+  const app = await openApp({ forecast: () => forecast({ current: { weather_code: 45 }, hourly: { weather_code: 45 } }) });
+  try {
+    assert.equal(app.d.querySelector(".now .icon span").getAttribute("style"), "opacity:0.55");
+    assert.equal(app.d.querySelector(".hourly svg tspan").getAttribute("opacity"), "0.55");
+  } finally { app.close(); }
+});
