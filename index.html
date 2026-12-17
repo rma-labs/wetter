@@ -59,7 +59,17 @@
   .hourly svg{display:block}
   .legend{color:var(--muted);font-size:.75rem;margin-top:6px}
   .legend[hidden]{display:none}
-  .legbtn{background:none;border:0;color:var(--muted);font-size:.75rem;padding:8px 0 0;cursor:pointer;font-family:inherit}
+  /* großzügige Tippfläche: linke Hälfte der Zeile; aufgeklappt schließt auch ein Tipp auf den Text */
+  .legbtn{display:block;width:50%;text-align:left;background:none;border:0;color:var(--muted);font-size:.75rem;padding:12px 0 8px;margin-top:2px;cursor:pointer;font-family:inherit}
+  .legend[data-legbody]{cursor:pointer}
+  /* Wetter in einem Satz */
+  .summary{margin-top:12px;font-size:.95rem;line-height:1.45}
+  /* Hinweise aus den Modelldaten */
+  .alerts{padding:10px 14px}
+  .alert{display:flex;gap:10px;align-items:flex-start;padding:5px 0 5px 10px;border-left:3px solid #facc15;margin:4px 0;font-size:.92rem;line-height:1.35}
+  .alert.lv1{border-color:#f97316}
+  .alert.lv2{border-color:#ef4444}
+  .alertnote{color:var(--muted);font-size:.72rem;margin-top:6px}
   .day{display:grid;grid-template-columns:4.2em 2em 1fr 4.2em;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
   .day{cursor:pointer;margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:8px}
   .day.sel{background:var(--card2)}
@@ -252,10 +262,11 @@
   const legend = (key, html) => `<button type="button" class="legbtn" data-leg="${key}" aria-expanded="${openLegends.has(key)}">ⓘ Legende</button>`
     + `<div class="legend" data-legbody="${key}"${openLegends.has(key) ? "" : " hidden"}>${html}</div>`;
   document.addEventListener("click", e => {
-    const b = e.target.closest && e.target.closest(".legbtn"); if (!b) return;
-    const k = b.dataset.leg, body = document.querySelector(`[data-legbody="${k}"]`), open = !openLegends.has(k);
+    const t = e.target.closest && (e.target.closest(".legbtn") || e.target.closest("[data-legbody]")); if (!t) return;
+    const k = t.dataset.leg || t.dataset.legbody, open = !openLegends.has(k);
+    const b = document.querySelector(`.legbtn[data-leg="${k}"]`), body = document.querySelector(`[data-legbody="${k}"]`);
     open ? openLegends.add(k) : openLegends.delete(k);
-    if (body) body.hidden = !open; b.setAttribute("aria-expanded", open);
+    if (body) body.hidden = !open; if (b) b.setAttribute("aria-expanded", open);
   });
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   // Flagge aus Ländercode (z. B. "GB" → 🇬🇧); Österreich bekommt keine, das ist der Normalfall
@@ -657,11 +668,12 @@
     return [t, p];
   }
   // Begründung der Ampel für Tag i in Worten
-  function confReason(sp, i){
+  // snowy: an dem Tag fällt (auch) Schnee → „Niederschlag“ statt „Regen“
+  function confReason(sp, i, snowy = false){
     const tS = Math.max(sp.dailyMax[i] || 0, sp.dailyMin[i] || 0), [pLo, pHi] = sp.dailyPrec[i] || [];
     const [t, p] = rateParts(tS, pLo, pHi), parts = [];
     if (t) parts.push(`Temperatur: Modelle bis ${fmt(tS)}° auseinander`);
-    if (p) parts.push(`Regen: ${fmt1(pLo)} bis ${fmt1(pHi)}\u00A0mm je nach Modell`);
+    if (p) parts.push(`${snowy ? "Niederschlag" : "Regen"}: ${fmt1(pLo)} bis ${fmt1(pHi)}\u00A0mm je nach Modell`);
     return parts.length ? parts.join(" · ") : "Modelle bei Temperatur und Regen weitgehend einig";
   }
   // „bis X“ nur zeigen, wenn ein Modell deutlich über dem Mittel liegt
@@ -818,6 +830,11 @@
         <b>${offlineWhy}</b> <span class="sub">– letzter Stand ${ago} (${esc(when)}). Werte und „Jetzt“ können veraltet sein.</span>
         <button id="retryBtn" class="btn sec" type="button" style="margin:6px 0 0">↻ Erneut versuchen</button></div>`;
     }
+    // Hinweise (eigene Karte über der Hauptanzeige)
+    const alerts = wxAlerts(h, start, cons);
+    if (alerts.length) html += `<div class="card alerts">${alerts.map(a => `<div class="alert lv${a.lv}"><span>${a.icon}</span><span>${a.text}</span></div>`).join("")}
+      <div class="alertnote">Aus den Modelldaten berechnet – keine amtliche Warnung.</div></div>`;
+    const summary = summaryText(h, dl, start);
     html += `
     <div class="card">
       <div class="now">
@@ -831,10 +848,11 @@
               24\u00A0h: ↑ ${fmt(maxOf(idx.map(i => h.temperature_2m[i])))}° ↓ ${fmt(minOf(idx.map(i => h.temperature_2m[i])))}°</div>
           </div>
           ${badge ? `<div style="margin-top:8px">${badge} <span class="sub">heute, ${members.length} Modelle</span>
-            <div id="confWhy" class="sub" style="display:${showWhy ? "block" : "none"};margin-top:4px">${esc(confReason(spread, 0))}</div></div>` : ""}
+            <div id="confWhy" class="sub" style="display:${showWhy ? "block" : "none"};margin-top:4px">${esc(confReason(spread, 0, (dl.snowfall_sum?.[0] ?? 0) >= 0.5))}</div></div>` : ""}
         </div>
         <div class="icon">${wIcon(c.weather_code, c.is_day)}</div>
       </div>
+      ${summary ? `<div class="summary">${esc(summary)}</div>` : ""}
       <div class="grid">
         <div><b>${fmt(c.wind_speed_10m)}\u00A0km/h</b><span>Wind ${dirName(c.wind_direction_10m)}</span></div>
         <div><b>${fmt(c.wind_gusts_10m)}\u00A0km/h</b><span>Böen${curHi ? ` · <span style="color:var(--accent)">bis ${fmt(curHi)}</span>` : ""}</span></div>
@@ -861,7 +879,7 @@
       : `Nächste ${range} Stunden`;
     let hrs = chartIdx.map(i => ({
       date: h.time[i].slice(0, 10), t: h.time[i].slice(11, 13), temp: h.temperature_2m[i], pp: h.precipitation_probability?.[i],
-      mm: h.precipitation?.[i], code: h.weather_code[i], day: h.is_day?.[i] ?? 1,
+      mm: h.precipitation?.[i], sn: h.snowfall?.[i], code: h.weather_code[i], day: h.is_day?.[i] ?? 1,
       ws: h.wind_speed_10m?.[i], wg: h.wind_gusts_10m?.[i], wd: h.wind_direction_10m?.[i],
       wgMax: cons?.gustMax?.[i], mmMax: cons?.precMax?.[i],
       lo: d.spread?.hourlyMin[i], hi: d.spread?.hourlyMax[i]
@@ -871,7 +889,7 @@
       const bins = [];
       for (let k = 0; k + 3 <= Math.min(selDay ? 24 : range, hrs.length); k += 3) {
         const g = hrs.slice(k, k + 3);
-        bins.push({ ...g[0], pp: maxOf(g.map(x => x.pp)), mm: g.reduce((a, x) => a + (x.mm || 0), 0),
+        bins.push({ ...g[0], pp: maxOf(g.map(x => x.pp)), mm: g.reduce((a, x) => a + (x.mm || 0), 0), sn: g.reduce((a, x) => a + (x.sn || 0), 0),
           code: maxOf(g.map(x => x.code)) ?? g[0].code, ws: mean(g.map(x => x.ws)), wg: maxOf(g.map(x => x.wg)),
           wgMax: maxOf(g.map(x => x.wgMax)), mmMax: cons ? g.reduce((a, x) => a + (x.mmMax || 0), 0) : null });
       }
@@ -880,10 +898,10 @@
     const seg = n => `<button type="button" data-step="${n}" class="seg${step === n ? " on" : ""}">${n} h</button>`;
     const rseg = n => `<button type="button" data-range="${n}" class="seg${range === n ? " on" : ""}">${n} h</button>`;
     html += `<div class="card"><h2 id="chartCard" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${chartTitle}</span></h2>
-      ${selDay && spread ? `<div class="sub" style="margin:-4px 0 10px"><span style="color:${CONF_DOT[spread.conf[dl.time.indexOf(selDay)]]}">●</span> ${CONF[spread.conf[dl.time.indexOf(selDay)]][1]} – ${esc(confReason(spread, dl.time.indexOf(selDay)))}</div>` : ""}
+      ${selDay && spread ? `<div class="sub" style="margin:-4px 0 10px"><span style="color:${CONF_DOT[spread.conf[dl.time.indexOf(selDay)]]}">●</span> ${CONF[spread.conf[dl.time.indexOf(selDay)]][1]} – ${esc(confReason(spread, dl.time.indexOf(selDay), (dl.snowfall_sum?.[dl.time.indexOf(selDay)] ?? 0) >= 0.5))}</div>` : ""}
       <div class="ctrl">${selDay ? "" : `<span>Zeitraum <span class="segs">${rseg(24)}${rseg(48)}</span></span>`}<span>Schritt <span class="segs">${seg(1)}${seg(3)}</span></span></div>
       <div class="hourly">${hourlySVG(hrs, hrs.length <= 9, !selDay)}</div>
-      ${legend("chart", `Balken = Niederschlag (${step === 3 ? "mm/3 h" : "mm/h"}), Prozent = Wahrscheinlichkeit (ab 10 %) · Pfeil = Windrichtung, Zahl = Wind km/h, B = Böen${d.spread ? " · helles Band = Temperatur-Spanne der Modelle" : ""}${cons ? " · gestrichelt bzw. „B 45–70“ = höchster Einzelwert eines Modells" : ""}`)}</div>`;
+      ${legend("chart", `Balken = Niederschlag ${step === 3 ? "je 3 h" : "je Stunde"}: Regen blau (mm), Schnee weiß (cm), Schneeregen hellblau · Prozent = Wahrscheinlichkeit (ab 10 %) · Pfeil = Windrichtung, Zahl = Wind km/h, B = Böen${d.spread ? " · helles Band = Temperatur-Spanne der Modelle" : ""}${cons ? " · gestrichelt bzw. „B 45–70“ = höchster Einzelwert eines Modells" : ""}`)}</div>`;
 
     // 7 days
     const gMin = minOf(dl.temperature_2m_min), gMax = maxOf(dl.temperature_2m_max), span = Math.max(1, gMax - gMin);
@@ -1026,6 +1044,112 @@
   const tempGradient = (lo, hi) => ok(lo) && ok(hi)
     ? `linear-gradient(90deg,${[0, .25, .5, .75, 1].map(f => tempColor(lo + (hi - lo) * f) + " " + f * 100 + "%").join(",")})` : "";
 
+  // ---------- Wetterhinweise aus den Modelldaten (keine amtlichen Warnungen) ----------
+  const isSnowCode = c => [71, 73, 75, 77, 85, 86].includes(c);
+  function wxAlerts(h, start, cons){
+    const n = Math.min(48, h.time.length - start), W = Array.from({ length: n }, (_, k) => start + k);
+    const d0 = h.time[start].slice(0, 10), dateOf = i => h.time[i].slice(0, 10);
+    const dayWord = i => { const k = Math.round((Date.parse(dateOf(i)) - Date.parse(d0)) / 864e5); return k === 0 ? "heute" : k === 1 ? "morgen" : "übermorgen"; };
+    const firstDay = ix => ix.filter(i => dateOf(i) === dateOf(ix[0]));      // nur der erste betroffene Tag
+    const span = ix => { const a = ix[0], b = ix[ix.length - 1];
+      return `${dayWord(a)} ${+h.time[a].slice(11, 13)}–${+h.time[b].slice(11, 13) + 1}\u00A0Uhr`; };
+    const out = [];
+    // Böen (im Konsens auch, wenn nur einzelne Modelle Sturm sehen)
+    const gi = W.filter(i => (h.wind_gusts_10m?.[i] ?? 0) >= 60);
+    if (gi.length) {
+      const g1 = firstDay(gi), mx = maxOf(g1.map(i => h.wind_gusts_10m[i])), peak = cons ? maxOf(g1.map(i => cons.gustMax?.[i])) : null;
+      const lv = mx >= 100 ? 2 : mx >= 80 ? 1 : 0;
+      out.push({ lv, icon: "💨", text: `<b>${["Kräftige Böen", "Sturmböen", "Schwere Sturmböen"][lv]}</b> ${span(g1)}, bis ${fmt(mx)}\u00A0km/h`
+        + (ok(peak) && peak - mx >= 15 ? ` (einzelne Modelle bis ${fmt(peak)})` : "") });
+    } else if (cons) {
+      const pi = W.filter(i => (cons.gustMax?.[i] ?? 0) >= 80);
+      if (pi.length) { const p1 = firstDay(pi);
+        out.push({ lv: 0, icon: "💨", text: `<b>Sturmböen möglich</b> ${span(p1)} – laut einzelnen Modellen bis ${fmt(maxOf(p1.map(i => cons.gustMax[i])))}\u00A0km/h` }); }
+    }
+    // Glatteis, Gewitter
+    const fz = W.filter(i => [56, 57, 66, 67].includes(h.weather_code?.[i]));
+    if (fz.length) out.push({ lv: 2, icon: "🧊", text: `<b>Glatteisgefahr</b> ${span(firstDay(fz))} – gefrierender Regen` });
+    const th = W.filter(i => (h.weather_code?.[i] ?? 0) >= 95);
+    if (th.length) out.push({ lv: 1, icon: "⛈️", text: `<b>Gewitter${th.some(i => h.weather_code[i] >= 96) ? " mit Hagel" : ""} möglich</b> ${span(firstDay(th))}` });
+    // Regen- und Schneemengen pro Tag (heute ab jetzt)
+    const days = [...new Set(W.map(dateOf))];
+    let rainDone = false, snowDone = false;
+    days.forEach(dt => {
+      const ix = W.filter(i => dateOf(i) === dt);
+      const cm = ix.reduce((a, i) => a + (h.snowfall?.[i] || 0), 0);
+      const mm = ix.reduce((a, i) => a + Math.max(0, (h.precipitation?.[i] || 0) - (h.snowfall?.[i] || 0) / 0.7), 0);
+      if (!snowDone && cm >= 10) { snowDone = true;
+        out.push({ lv: cm >= 25 ? 2 : 1, icon: "❄️", text: `<b>${cm >= 25 ? "Starker" : "Kräftiger"} Schneefall</b> ${dayWord(ix[0])}, ca. ${Math.round(cm)}\u00A0cm` }); }
+      if (!rainDone && mm >= 20) { rainDone = true;
+        out.push({ lv: mm >= 40 ? 2 : 1, icon: "🌧️", text: `<b>${mm >= 40 ? "Ergiebiger Regen" : "Starkregen"}</b> ${dayWord(ix[0])}, ca. ${Math.round(mm)}\u00A0mm` }); }
+    });
+    // Hitze, strenger Frost
+    const tmax = maxOf(W.map(i => h.temperature_2m?.[i])), tmin = minOf(W.map(i => h.temperature_2m?.[i]));
+    if (ok(tmax) && tmax >= 30) { const i = W.find(k => h.temperature_2m[k] === tmax);
+      out.push({ lv: tmax >= 35 ? 2 : 1, icon: "🌡️", text: `<b>${tmax >= 35 ? "Große Hitze" : "Hitze"}</b> ${dayWord(i)}, bis ${fmt(tmax)}°` }); }
+    if (ok(tmin) && tmin <= -15) { const i = W.find(k => h.temperature_2m[k] === tmin);
+      out.push({ lv: tmin <= -20 ? 2 : 1, icon: "🥶", text: `<b>Strenger Frost</b> ${dayWord(i)}, bis ${fmt(tmin)}°` }); }
+    return out.sort((a, b) => b.lv - a.lv).slice(0, 3);
+  }
+
+  // ---------- Wetter in einem Satz (heute bzw. heute Nacht, und morgen) ----------
+  const CAT = c => !ok(c) ? null : c >= 95 ? "storm" : isSnowCode(c) ? "snow" : (c >= 51 && c <= 67) || (c >= 80 && c <= 82) ? "rain"
+    : c === 45 || c === 48 ? "fog" : c === 3 ? "cloudy" : c === 2 ? "partly" : "sun";
+  const WETCAT = { rain: 1, snow: 1, storm: 1 };
+  const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+  function summaryText(h, dl, start){
+    const hourOf = i => +h.time[i].slice(11, 13), dateOf = i => h.time[i].slice(0, 10), d0 = dateOf(start), d1 = dl.time[1];
+    // Abschnitte gleichen Wetters; einzelne Ausreißer-Stunden (außer Gewitter) werden geglättet
+    const segments = ix => {
+      const raw = [];
+      ix.forEach(i => { const c = CAT(h.weather_code?.[i]); if (!c) return; const l = raw[raw.length - 1];
+        if (l && l.cat === c) l.ix.push(i); else raw.push({ cat: c, ix: [i] }); });
+      const out = [];
+      raw.filter(sg => sg.ix.length > 1 || sg.cat === "storm" || raw.length === 1).forEach(sg => {
+        const l = out[out.length - 1]; if (l && l.cat === sg.cat) l.ix.push(...sg.ix); else out.push({ cat: sg.cat, ix: [...sg.ix] }); });
+      return out.length ? out : raw.slice(0, 1);
+    };
+    const amount = sg => {
+      if (sg.cat === "snow") { const cm = sg.ix.reduce((a, i) => a + (h.snowfall?.[i] || 0), 0); return cm >= 1 ? ` (ca.\u00A0${Math.round(cm)}\u00A0cm)` : ""; }
+      if (WETCAT[sg.cat]) { const mm = sg.ix.reduce((a, i) => a + (h.precipitation?.[i] || 0), 0); return mm >= 1 ? ` (ca.\u00A0${Math.round(mm)}\u00A0mm)` : ""; }
+      return "";
+    };
+    // Tag oder Nacht: überwiegend bei Tageslicht?
+    const phr = sg => { const day = sg.ix.filter(i => (h.is_day?.[i] ?? 1) === 1).length * 2 >= sg.ix.length;
+      return ({ sun: day ? "sonnig" : "klar", partly: day ? "heiter bis wolkig" : "teils bewölkt", cloudy: "bedeckt", fog: "neblig",
+                rain: "Regen", snow: "Schneefall", storm: "Gewitter" })[sg.cat] + amount(sg); };
+    const at = i => `${hourOf(i)}\u00A0Uhr`;
+    // heute bis 22 Uhr – oder spätabends: die Nacht bis 6 Uhr
+    let p1 = "";
+    const today = []; for (let i = start; i < h.time.length && dateOf(i) === d0 && hourOf(i) <= 21; i++) today.push(i);
+    if (today.length >= 3) {
+      const sg = segments(today).slice(0, 3);
+      p1 = sg.length === 1 ? `Bis zum Abend ${phr(sg[0])}.`
+        : `${cap(phr(sg[0]))} bis ca. ${at(sg[1].ix[0])}, danach ${phr(sg[1])}${sg[2] ? `, später ${phr(sg[2])}` : ""}.`;
+    } else {
+      const night = []; for (let i = start; i < h.time.length && !(dateOf(i) !== d0 && hourOf(i) >= 6); i++) night.push(i);
+      const sg = segments(night), wet = sg.find(x => WETCAT[x.cat] && x.ix.length >= 2);
+      const main = wet || sg.slice().sort((a, b) => b.ix.length - a.ix.length)[0];
+      if (main) p1 = `In der Nacht ${phr(main)}${wet && wet !== sg[0] ? ` ab ca. ${at(wet.ix[0])}` : ""}.`;
+    }
+    // morgen 6–22 Uhr
+    let p2 = "";
+    const tm = h.time.map((t, i) => dateOf(i) === d1 && hourOf(i) >= 6 && hourOf(i) <= 21 ? i : -1).filter(i => i >= 0);
+    if (tm.length && ok(dl.temperature_2m_min?.[1])) {
+      const sg = segments(tm), wi = sg.findIndex(x => WETCAT[x.cat] && x.ix.length >= 2);
+      let t;
+      if (wi === 0) t = `Morgen ${phr(sg[0])}${sg[1] ? `, ab ca. ${at(sg[1].ix[0])} ${phr(sg[1])}` : ""}`;
+      else if (wi > 0) { const pre = sg.slice(0, wi).sort((a, b) => b.ix.length - a.ix.length)[0];
+        t = `Morgen zunächst ${phr(pre)}, ab ${at(sg[wi].ix[0])} ${phr(sg[wi])}`; }
+      else if (sg.length >= 2) t = `Morgen zunächst ${phr(sg[0])}, ab ca. ${at(sg[1].ix[0])} ${phr(sg[1])}`;
+      else t = `Morgen ${sg[0] ? phr(sg[0]) : "wechselhaft"}`;
+      const g = maxOf(tm.map(i => h.wind_gusts_10m?.[i]));
+      if (ok(g) && g >= 80) t += ", stürmisch"; else if (ok(g) && g >= 50) t += ", windig";
+      p2 = `${t}, ${fmt(dl.temperature_2m_min[1])} bis ${fmt(dl.temperature_2m_max[1])}°.`;
+    }
+    return [p1, p2].filter(Boolean).join(" ");
+  }
+
   // Sonnenstunden (Sekunden → Stunden) und UV-Index; UV erst ab 3 (mäßig), darunter ist er bedeutungslos
   function sunLine(sec, uv){
     const hasSun = ok(sec), hasUv = ok(uv) && uv >= 2.5;
@@ -1069,9 +1193,13 @@
       const hi = ok(x.mmMax) && x.mmMax - mm >= 1 && x.mmMax >= 2 * mm ? Math.sqrt(x.mmMax / maxMm) * barMax : 0;
       if (hi) s += `<rect x="${cx(i) - 9}" y="${barBase - hi}" width="18" height="${hi}" rx="3" fill="none" stroke="#4fc3f7" stroke-width="1" stroke-dasharray="3 2" opacity=".8"><title>bis ${fmt1(x.mmMax)} mm</title></rect>`;
       if (mm >= 0.05) {
+        // Schneeanteil: 1 mm Wasser ≈ 0,7 cm Schnee → weiß = Schnee (in cm), hellblau = Schneeregen, blau = Regen (in mm)
+        const f = ok(x.sn) && x.sn > 0 ? Math.min(1, x.sn / 0.7 / mm) : 0;
+        const col = f >= 0.6 ? "#e8f1ff" : f >= 0.2 ? "#a9c8f0" : "#4fc3f7";
         const hBar = Math.max(3, Math.sqrt(mm / maxMm) * barMax);
-        s += `<rect x="${cx(i) - 9}" y="${barBase - hBar}" width="18" height="${hBar}" rx="3" fill="#4fc3f7" opacity=".8"/>`;
-        if (mm >= 0.2) s += `<text x="${cx(i)}" y="${barBase - Math.max(hBar, hi) - 3}" text-anchor="middle" font-size="9" fill="#4fc3f7">${fmt1(mm)}</text>`;
+        s += `<rect x="${cx(i) - 9}" y="${barBase - hBar}" width="18" height="${hBar}" rx="3" fill="${col}" opacity=".85"/>`;
+        const lbl = f >= 0.6 ? (x.sn >= 0.1 ? fmt1(x.sn) + "\u00A0cm" : "") : mm >= 0.2 ? fmt1(mm) : "";
+        if (lbl) s += `<text x="${cx(i)}" y="${barBase - Math.max(hBar, hi) - 3}" text-anchor="middle" font-size="9" fill="${col}">${lbl}</text>`;
       }
       if (ok(x.pp) && x.pp >= 10) s += `<text x="${cx(i)}" y="${barBase + 14}" text-anchor="middle" font-size="10" fill="#4fc3f7">${Math.round(x.pp)}%</text>`;
       // wind: arrow points where the wind blows TO (direction is where it comes FROM)
