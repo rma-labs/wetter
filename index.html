@@ -35,7 +35,6 @@
   .chip.editing{border-style:dashed;padding:0;gap:0}
   .chip .mv{color:var(--accent);padding:10px 14px;font-size:1rem;line-height:1}
   .chip{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-  .chip .x{color:var(--muted);font-size:.8rem}
   .chip .fw{color:var(--muted);font-size:.8rem;white-space:nowrap}
   .modelbox{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;margin-left:auto}
   select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:6px 8px;font-size:.85rem}
@@ -103,6 +102,7 @@
   .btn{background:var(--accent);color:#1a1a1a;border:0;border-radius:10px;padding:9px 14px;font-weight:600;font-size:.9rem;cursor:pointer;margin:6px 6px 6px 0}
   .btn.sec{background:var(--card2);color:var(--text)}
   .btn:disabled{opacity:.4;cursor:default}
+  .btn.danger{background:none;border:1px solid #ef4444;color:#f2a0a0;margin-right:auto}
   .chip.busy{opacity:.6}
   /* Live-Standort: Genauigkeit / Status unter dem Ortsnamen */
   .locline{font-size:.8rem;margin-top:3px;color:var(--muted)}
@@ -176,7 +176,7 @@
     <div id="nameTitle" style="font-weight:600"></div>
     <div id="nameHint" class="sub" style="margin-top:4px"></div>
     <input id="nameInput" maxlength="40" enterkeyhint="done" placeholder="z. B. Hütte, Büro, Eltern" aria-label="Name">
-    <div class="dlgbtns"><button id="nameCancel" type="button" class="btn sec">Abbrechen</button><button id="nameOk" type="submit" class="btn" style="margin-right:0">Speichern</button></div>
+    <div class="dlgbtns"><button id="nameDel" type="button" class="btn danger" hidden>Löschen</button><button id="nameCancel" type="button" class="btn sec">Abbrechen</button><button id="nameOk" type="submit" class="btn" style="margin-right:0">Speichern</button></div>
   </form>
 </div>
 
@@ -424,7 +424,14 @@
     el.innerHTML = `<div class="card notice"><span>${esc(msg)}</span><button class="linkbtn" type="button" aria-label="Schließen">✕</button></div>`;
     el.querySelector("button").onclick = hideNotice;
   }
-  function hideNotice(){ document.getElementById("notice").innerHTML = ""; }
+  function hideNotice(){ const el = document.getElementById("notice"); el.innerHTML = ""; el._tok = null; }
+  // Hinweis mit „Rückgängig“, verschwindet nach 8 Sekunden von selbst
+  function showUndo(msg, undo){
+    const el = document.getElementById("notice"), tok = {};
+    el.innerHTML = `<div class="card notice"><span>${esc(msg)}</span><button class="linkbtn" type="button" style="color:var(--accent);font-weight:600;text-decoration:none">Rückgängig</button></div>`;
+    el.querySelector("button").onclick = () => { hideNotice(); undo(); };
+    el._tok = tok; setTimeout(() => { if (el._tok === tok) hideNotice(); }, 8000);
+  }
   // Auswahl aus mehreren Möglichkeiten: options = [[wert, beschriftung, unterzeile?], …]; liefert den Wert oder null
   function askChoice(title, hint, options){
     return new Promise(resolve => {
@@ -444,7 +451,9 @@
     });
   }
   // Fragt nach einem Namen; liefert ihn oder null (abgebrochen)
-  function askName(title, hint, initial = ""){
+  // opts.canDelete: zusätzlich „Löschen“ anbieten → liefert dann DEL
+  const DEL = { del: true };
+  function askName(title, hint, initial = "", opts = {}){
     return new Promise(resolve => {
       const dlg = document.getElementById("nameDlg"), inp = document.getElementById("nameInput"), okBtn = document.getElementById("nameOk");
       const hintEl = document.getElementById("nameHint");
@@ -455,6 +464,8 @@
       const done = v => { dlg.hidden = true; resolve(v); };
       dlg.querySelector("form").onsubmit = e => { e.preventDefault(); const v = inp.value.trim().slice(0, 40); if (v) done(v); };
       document.getElementById("nameCancel").onclick = () => done(null);
+      const delBtn = document.getElementById("nameDel");
+      delBtn.hidden = !opts.canDelete; delBtn.onclick = () => done(DEL);
       dlg.onclick = e => { if (e.target === dlg) done(null); };
       inp.onkeydown = e => { if (e.key === "Escape") done(null); };
       dlg.hidden = false;
@@ -474,7 +485,7 @@
       b.className = "chip" + (!isLive(place) && sameP(f, place) ? " active" : "") + (editFavs ? " editing" : "");
       b.innerHTML = editFavs
         ? `<span class="mv" data-d="-1" style="visibility:${i ? "visible" : "hidden"}">◀</span>${esc(f.name)}<span class="mv" data-d="1" style="visibility:${i < favs.length - 1 ? "visible" : "hidden"}">▶</span>`
-        : esc(f.name) + (chipWx(f) ? ` <span class="fw">${chipWx(f)}</span>` : "") + ' <span class="x" title="Entfernen">✕</span>';
+        : esc(f.name) + (chipWx(f) ? ` <span class="fw">${chipWx(f)}</span>` : "");
       let timer = null, longPressed = false;
       b.addEventListener("pointerdown", () => { longPressed = false; if (!editFavs && favs.length > 1) timer = setTimeout(() => { longPressed = true; editFavs = true; renderFavs(); }, 550); });
       ["pointerup", "pointerleave", "pointercancel"].forEach(t => b.addEventListener(t, () => clearTimeout(timer)));
@@ -487,7 +498,6 @@
           else renameFav(i);
           return;
         }
-        if (e.target.classList.contains("x")) { favs.splice(i, 1); saveFavs(); return; }
         setPlace(f);
       };
       el.appendChild(b);
@@ -501,15 +511,27 @@
     }
     if (editFavs) {
       const hint = document.createElement("span"); hint.className = "edithint";
-      hint.textContent = "◀ ▶ verschieben · Namen antippen zum Umbenennen";
+      hint.textContent = "◀ ▶ verschieben · Namen antippen zum Umbenennen oder Löschen";
       el.appendChild(hint);
     }
     renderLoc();
   }
+  // Favorit entfernen – mit „Rückgängig“ (an derselben Stelle wieder einfügen)
+  function removeFav(i){
+    const f = favs[i]; if (!f) return;
+    favs.splice(i, 1); saveFavs();
+    showUndo(`„${f.name}“ aus den Favoriten entfernt.`, () => {
+      if (favs.some(x => sameP(x, f))) return;
+      favs.splice(Math.min(i, favs.length), 0, f); saveFavs(); loadFavWx();
+    });
+  }
   async function renameFav(i){
     const f = favs[i]; if (!f) return;
-    const name = await askName("Favorit umbenennen", "", f.name);
-    if (!name || name === f.name || favs[i] !== f) return;
+    const res = await askName("Favorit bearbeiten", "", f.name, { canDelete: true });
+    if (favs[i] !== f) return;
+    if (res === DEL) { removeFav(i); return; }
+    const name = res;
+    if (!name || name === f.name) return;
     if (sameP(home, f)) { home = { ...home, name }; store.set("wetter.home", home); }
     if (!isLive(place) && sameP(place, f)) { place = { ...place, name }; store.set("wetter.place", place); if (lastRender) render(...lastRender); }
     favs[i] = { ...f, name }; saveFavs();
@@ -533,7 +555,8 @@
       favs.push(place); store.set("wetter.favs", favs); renderFavs(); renderStar(); loadFavWx(); return;
     }
     const i = favs.findIndex(f => sameP(f, place));
-    if (i >= 0) favs.splice(i, 1); else favs.push(place);
+    if (i >= 0) { removeFav(i); return; }
+    favs.push(place);
     store.set("wetter.favs", favs); renderFavs(); renderStar(); loadFavWx();
   }
   async function setHome(){

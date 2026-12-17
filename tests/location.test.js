@@ -115,6 +115,7 @@ test("☆ / 🏠 auf dem Live-Standort: nur mit Namen als festen Ort merken", as
     app.d.getElementById("star").click(); await wait(20);
     assert.equal(app.d.getElementById("nameDlg").hidden, false);
     assert.equal(app.d.getElementById("nameOk").disabled, true, "Speichern erst mit Namen");
+    assert.equal(app.d.getElementById("nameDel").hidden, true, "beim Merken kein „Löschen“");
     await app.answer(null);
     assert.deepEqual(app.chips(), ["Wien"]); assert.match(app.text(".place"), /^📍/);
 

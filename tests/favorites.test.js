@@ -150,3 +150,38 @@ test("Favoritenleiste zeigt Symbol und Temperatur – eine gemeinsame Abfrage, h
   const later = await openApp({ storage, favwx, offset: 16 * 60 * 1000 });
   try { assert.equal(later.calls.favwx.length, 1, "nach 15 Min. neu"); } finally { later.close(); }
 });
+
+test("Löschen nur bewusst: kein ✕ in der Leiste, Löschen im Bearbeiten-Dialog, mit Rückgängig", async () => {
+  const favs = [F("Wien", 48.2), F("Graz", 47.07), F("Linz", 48.3064, 14.2861)];
+  const app = await openApp({ storage: { "wetter.favs": favs, "wetter.place": favs[0] } });
+  try {
+    assert.equal(app.d.querySelector("#favs .x"), null, "normale Leiste ohne ✕");
+    const chips = () => [...app.d.querySelectorAll("#favs .chip")];
+    chips().pop().click();                       // ✏️
+    chips()[1].click(); await wait(20);          // „Graz“ antippen
+    assert.equal(app.text("#nameTitle"), "Favorit bearbeiten");
+    assert.equal(app.d.getElementById("nameDel").hidden, false);
+    await app.answer("LÖSCHEN");
+    assert.deepEqual(app.chips(), ["Wien", "Linz", "✓ Fertig"]);
+    assert.match(app.text("#notice"), /^„Graz“ aus den Favoriten entfernt\.\s?Rückgängig$/);
+    app.d.querySelector("#notice button").click();
+    assert.deepEqual(app.chips(), ["Wien", "Graz", "Linz", "✓ Fertig"], "an derselben Stelle zurück");
+    assert.equal(app.text("#notice"), "");
+    // Abbrechen löscht nichts
+    chips()[1].click(); await wait(20); await app.answer(null);
+    assert.deepEqual(app.chips(), ["Wien", "Graz", "Linz", "✓ Fertig"]);
+  } finally { app.close(); }
+});
+
+test("★ oben entfernt ebenfalls mit Rückgängig", async () => {
+  const favs = [F("Wien", 48.2), F("Graz", 47.07)];
+  const app = await openApp({ storage: { "wetter.favs": favs, "wetter.place": favs[1] } });
+  try {
+    app.d.getElementById("star").click();
+    assert.deepEqual(app.chips(), ["Wien"]);
+    assert.equal(app.d.getElementById("star").textContent, "☆");
+    app.d.querySelector("#notice button").click();
+    assert.deepEqual(app.chips(), ["Wien", "Graz", "✏️"]);
+    assert.equal(app.d.getElementById("star").textContent, "★");
+  } finally { app.close(); }
+});

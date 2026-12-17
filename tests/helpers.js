@@ -52,6 +52,7 @@ function respond(r){
  * o.forecast(model, url) → Antwort (Objekt, Error zum Werfen, oder {__status:429})
  * o.geo(name, nurAT) → Trefferliste;  o.previous(model) → Previous-Runs-Antwort
  * o.storage → localStorage-Inhalt;  o.url → Adresse (z. B. mit #f=…);  o.offset → Uhr verstellen (ms)
+ * answer("LÖSCHEN") tippt im Namensdialog auf „Löschen“.
  * o.favwx(lat, lon, nr) → aktuelles Wetter für die Favoritenleiste {temperature_2m, weather_code, is_day} (Aufrufe in calls.favwx)
  * o.position → GPS-Antwort: {latitude, longitude, accuracy, delay?, timestamp?} oder {code} für einen Fehler,
  *              oder Funktion (optionen, nr) → so ein Objekt. Änderbar über app.gps.position. Aufrufe in app.gps.calls.
@@ -110,6 +111,7 @@ async function openApp(o = {}){
       const dlg = d.getElementById("nameDlg");
       if (dlg.hidden) throw new Error("Namensdialog ist nicht offen");
       if (name === null) d.getElementById("nameCancel").click();
+      else if (name === "LÖSCHEN") d.getElementById("nameDel").click();
       else { const inp = d.getElementById("nameInput"); inp.value = name; inp.dispatchEvent(new w.Event("input")); d.getElementById("nameOk").click(); }
       await wait(30);
     },
