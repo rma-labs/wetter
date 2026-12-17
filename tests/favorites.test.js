@@ -1,7 +1,7 @@
 // Ortssuche (Österreich zuerst), Flaggen, Favoriten, Startort, Umsortieren, Teilen per Link
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { openApp, F } = require("./helpers");
+const { openApp, F, wait } = require("./helpers");
 
 const GEO = {
   "Linz|AT": [{ name: "Linz", admin1: "Oberösterreich", country_code: "AT", latitude: 48.3064, longitude: 14.2861, elevation: 266 }],
@@ -61,7 +61,9 @@ test("Teilen per Link: benannte Orte ja, Live-Standort nein, Übernahme ja/nein,
     // selbst benannter Standort wird geteilt, der Live-Standort nicht
     await sender.locate(); sender.d.getElementById("star").click(); await sender.answer("Hütte");
     await sender.locate();
-    sender.d.getElementById("shareBtn").click();
+    sender.d.getElementById("shareBtn").click(); await wait(20);
+    assert.equal(sender.text("#choiceHint"), "„Hütte“ ist ein selbst gemerkter Ort mit genauer Position.");
+    await sender.choose("exact");
     link = sender.d.getElementById("shareText").value;
     assert.match(link, /^https:\/\/rma-labs\.github\.io\/wetter\/#f=[A-Za-z0-9_-]+$/);
   } finally { sender.close(); }
@@ -91,4 +93,35 @@ test("Teilen per Link: benannte Orte ja, Live-Standort nein, Übernahme ja/nein,
     const b = await openApp({ url: "https://rma-labs.github.io/wetter/" + bad });
     try { assert.equal(b.text("#importBanner"), ""); assert.ok(b.d.querySelector(".place")); } finally { b.close(); }
   }
+});
+
+test("Teilen gemerkter GPS-Orte: genau, gerundet, weglassen, abbrechen", async () => {
+  const hut = F("Hütte", 46.71234, 13.65432, { own: true, acc: 18 });
+  const storage = { "wetter.favs": [F("Wien", 48.2), hut] };
+  const linkFor = async choice => {
+    const a = await openApp({ storage });
+    try {
+      a.d.getElementById("shareBtn").click(); await wait(20);
+      await a.choose(choice);
+      return a.d.getElementById("sharePanel").style.display === "block" ? a.d.getElementById("shareText").value : null;
+    } finally { a.close(); }
+  };
+  const receive = async link => {
+    const b = await openApp({ url: link });
+    try { b.d.getElementById("impYes").click(); await wait(80); return JSON.parse(b.storage()["wetter.favs"]); } finally { b.close(); }
+  };
+  const exact = (await receive(await linkFor("exact"))).find(f => f.name === "Hütte");
+  assert.equal(exact.latitude, 46.7123); assert.equal(exact.acc, 18);
+  const round = (await receive(await linkFor("round"))).find(f => f.name === "Hütte");
+  assert.equal(round.latitude, 46.71); assert.equal(round.longitude, 13.65); assert.equal(round.acc, 1000, "Empfänger sieht: nur auf ca. 1 km genau");
+  assert.equal((await receive(await linkFor("omit"))).find(f => f.name === "Hütte"), undefined);
+  assert.equal(await linkFor(null), null, "abgebrochen: nichts geteilt");
+
+  // ohne gemerkte GPS-Orte keine Rückfrage
+  const plain = await openApp({ storage: { "wetter.favs": [F("Wien", 48.2), F("Graz", 47.07)] } });
+  try {
+    plain.d.getElementById("shareBtn").click(); await wait(20);
+    assert.equal(plain.d.getElementById("choiceDlg").hidden, true);
+    assert.match(plain.d.getElementById("shareText").value, /#f=/);
+  } finally { plain.close(); }
 });

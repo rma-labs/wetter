@@ -97,7 +97,7 @@
   .livepin::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:5px;margin-left:-6px;border-radius:50%;
     border:2px solid #ef4444;animation:pinping 1.8s ease-out infinite;pointer-events:none}
   @keyframes pinping{0%{transform:scale(.4);opacity:.9}100%{transform:scale(2.8);opacity:0}}
-  @media (prefers-reduced-motion: reduce){.livepin::after{animation:none;opacity:0}}
+  @media (prefers-reduced-motion: reduce){.livepin::after{animation:none;transform:scale(1.7);opacity:.55}}
   .locline.warn{color:var(--accent)}
   .notice{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--accent);padding:10px 14px}
   /* Namensdialog (Standort merken, Favorit umbenennen) */
@@ -107,6 +107,8 @@
   .dlgbox input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem;outline:none;margin:12px 0 4px}
   .dlgbox input:focus{border-color:var(--accent)}
   .dlgbtns{display:flex;justify-content:flex-end}
+  .choices{display:flex;flex-direction:column;gap:8px;margin:14px 0 6px}
+  .choices .btn{margin:0;width:100%;text-align:left}
   .edithint{flex-basis:100%;font-size:.75rem;color:var(--muted)}
   .ctrl{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:.75rem;margin:-2px 0 10px}
   .ctrl>span{display:inline-flex;align-items:center;gap:6px}
@@ -144,6 +146,14 @@
 <div id="notice"></div>
 <div id="out"><div class="msg">Lade …</div></div>
 
+<div id="choiceDlg" class="dlg" hidden>
+  <div class="dlgbox">
+    <div id="choiceTitle" style="font-weight:600"></div>
+    <div id="choiceHint" class="sub" style="margin-top:4px"></div>
+    <div id="choiceBtns" class="choices"></div>
+    <div class="dlgbtns"><button id="choiceCancel" type="button" class="btn sec" style="margin-right:0">Abbrechen</button></div>
+  </div>
+</div>
 <div id="nameDlg" class="dlg" hidden>
   <form class="dlgbox" autocomplete="off">
     <div id="nameTitle" style="font-weight:600"></div>
@@ -385,6 +395,24 @@
     el.querySelector("button").onclick = hideNotice;
   }
   function hideNotice(){ document.getElementById("notice").innerHTML = ""; }
+  // Auswahl aus mehreren Möglichkeiten: options = [[wert, beschriftung, unterzeile?], …]; liefert den Wert oder null
+  function askChoice(title, hint, options){
+    return new Promise(resolve => {
+      const dlg = document.getElementById("choiceDlg"), box = document.getElementById("choiceBtns");
+      const done = v => { dlg.hidden = true; resolve(v); };
+      document.getElementById("choiceTitle").textContent = title;
+      document.getElementById("choiceHint").textContent = hint;
+      box.innerHTML = "";
+      options.forEach(([v, label, sub], i) => {
+        const b = document.createElement("button"); b.type = "button"; b.className = "btn" + (i ? " sec" : ""); b.dataset.v = v;
+        b.innerHTML = esc(label) + (sub ? `<br><span style="font-weight:400;font-size:.8rem;opacity:.8">${esc(sub)}</span>` : "");
+        b.onclick = () => done(v); box.appendChild(b);
+      });
+      document.getElementById("choiceCancel").onclick = () => done(null);
+      dlg.onclick = e => { if (e.target === dlg) done(null); };
+      dlg.hidden = false;
+    });
+  }
   // Fragt nach einem Namen; liefert ihn oder null (abgebrochen)
   function askName(title, hint, initial = ""){
     return new Promise(resolve => {
@@ -1047,14 +1075,23 @@
   const isGps = isLive; // der Live-Standort wird nie geteilt, selbst benannte Orte schon
   const b64e = str => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const b64d = str => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)));
-  function shareLink(){
+  function shareList(){
     const list = favs.filter(f => !isGps(f));
     if (!isGps(home) && !list.some(f => sameP(f, home))) list.unshift(home);
-    if (!list.length) list.push(DEFAULT);
+    return list.length ? list : [DEFAULT];
+  }
+  // mode für gemerkte GPS-Orte: "exact" (eigene Geräte), "round" (≈ 1 km, für andere), "omit" (weglassen)
+  function shareLink(mode = "exact"){
+    let list = shareList();
+    if (mode === "omit") list = list.filter(f => !f.own);
+    if (!list.length) list = [DEFAULT];
     const hi = Math.max(0, list.findIndex(f => sameP(f, home)));
-    const data = [hi, list.map(f => [f.name, f.admin1 || "", +(+f.latitude).toFixed(4), +(+f.longitude).toFixed(4),
-      ...(f.own ? [f.cc || "", Math.round(f.acc || 0)] : f.cc && f.cc !== "AT" ? [f.cc] : [])])];
-    return APP_URL + "#f=" + b64e(JSON.stringify(data));
+    const enc = f => {
+      const r = f.own && mode === "round", dec = r ? 2 : 4;
+      return [f.name, f.admin1 || "", +(+f.latitude).toFixed(dec), +(+f.longitude).toFixed(dec),
+        ...(f.own ? [f.cc || "", r ? Math.max(1000, Math.round(f.acc || 0)) : Math.round(f.acc || 0)] : f.cc && f.cc !== "AT" ? [f.cc] : [])];
+    };
+    return APP_URL + "#f=" + b64e(JSON.stringify([hi, list.map(enc)]));
   }
   function parseLink(){
     const m = location.hash.match(/^#f=([A-Za-z0-9_-]+)$/); if (!m) return null;
@@ -1087,7 +1124,19 @@
 
   const shareMsg = t => { document.getElementById("shareMsg").textContent = t; };
   document.getElementById("shareBtn").onclick = async () => {
-    const url = shareLink();
+    // Gemerkte GPS-Orte sind genaue Positionen: beim Teilen fragen, wie genau sie mitgehen
+    const own = shareList().filter(f => f.own);
+    let mode = "exact";
+    if (own.length) {
+      mode = await askChoice("Gemerkte GPS-Orte teilen?",
+        own.length === 1 ? `„${own[0].name}“ ist ein selbst gemerkter Ort mit genauer Position.`
+                         : `${own.map(f => "„" + f.name + "“").join(", ")} sind selbst gemerkte Orte mit genauer Position.`,
+        [["exact", "Genau", "für eigene Geräte – Position auf wenige Meter"],
+         ["round", "Gerundet", "für andere – nur auf ca. 1 km genau"],
+         ["omit", "Ohne diese Orte"]]);
+      if (!mode) return;
+    }
+    const url = shareLink(mode);
     if (navigator.share) {
       try { await navigator.share({ title: "Wetter Österreich", text: "Meine Wetter-App mit Favoriten:", url }); return; }
       catch (e) { if (e.name === "AbortError") return; }

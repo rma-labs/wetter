@@ -104,6 +104,13 @@ async function openApp(o = {}){
       else { const inp = d.getElementById("nameInput"); inp.value = name; inp.dispatchEvent(new w.Event("input")); d.getElementById("nameOk").click(); }
       await wait(30);
     },
+    // Auswahl-Dialog beantworten (null = abbrechen)
+    async choose(v){
+      const dlg = d.getElementById("choiceDlg");
+      if (dlg.hidden) throw new Error("Auswahl-Dialog ist nicht offen");
+      (v === null ? d.getElementById("choiceCancel") : dlg.querySelector(`[data-v="${v}"]`)).click();
+      await wait(30);
+    },
     async locate(){ d.getElementById("locBtn").click(); await wait(120); },
     inversion: () => [...d.querySelectorAll(".snowl")].map(x => x.textContent.replace(/\s+/g, " ").trim()).find(t => t.includes("Inversion")) || null,
   };
