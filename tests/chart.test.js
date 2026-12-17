@@ -81,3 +81,17 @@ test("Legenden sind eingeklappt und lassen sich aufklappen", async () => {
     assert.equal(app.d.querySelectorAll(".legbtn").length >= 3, true, "auch 7 Tage und Modellvergleich");
   } finally { app.close(); }
 });
+
+test("Nacht dezent dunkler hinterlegt (1 h, 3 h und gewählter Tag)", async () => {
+  // hell von 8 bis 17 Uhr; jetzt = 10 Uhr → Spalten 17:00 bis 07:00 sind Nacht
+  const app = await openApp({ forecast: () => forecast({ hourly: { is_day: i => (i % 24) >= 8 && (i % 24) < 17 ? 1 : 0 } }) });
+  try {
+    const nights = () => [...app.d.querySelectorAll(".hourly svg rect.night")].map(r => [+r.getAttribute("x"), +r.getAttribute("width")]);
+    assert.deepEqual(nights(), [[7 * 46, 15 * 46]], "ein zusammenhängendes Band 17–07 Uhr");
+    app.d.querySelector('[data-step="3"]').click();
+    assert.deepEqual(nights(), [[3 * 46, 5 * 46]]);
+    app.d.querySelector('[data-step="1"]').click();
+    app.d.querySelectorAll(".day")[1].click();
+    assert.deepEqual(nights(), [[0, 8 * 46], [17 * 46, 7 * 46]], "Tagesansicht: Nacht am Anfang und am Ende");
+  } finally { app.close(); }
+});

@@ -1,7 +1,7 @@
 // „Mein Standort“: genaue und frische Position, Genauigkeit, immer live, Merken mit Namen, Umbenennen, Altdaten
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { openApp, wait, F } = require("./helpers");
+const { openApp, wait, F, chipName } = require("./helpers");
 
 const MIN = 60 * 1000;
 const lat = u => +(u.match(/latitude=([\d.-]+)/) || [])[1];
@@ -194,12 +194,12 @@ test("Wechsel vom gemerkten Ort zum Live-Standort an derselben Stelle: nur 📍 
   const hut = F("Hütte", 46.1234, 14.5678, { own: true, acc: 15 });
   const app = await openApp({ storage: { "wetter.favs": [F("Wien", 48.2), hut], "wetter.place": hut } });
   try {
-    assert.equal(app.d.querySelector("#favs .chip.active").textContent.replace(/✕/, "").trim(), "Hütte");
+    assert.equal(chipName(app.d.querySelector("#favs .chip.active")), "Hütte");
     await app.locate();
     assert.equal(app.d.querySelectorAll("#favs .chip.active").length, 0);
     assert.ok(app.d.getElementById("locBtn").classList.contains("active"));
     app.d.querySelectorAll("#favs .chip")[1].click(); await wait(80);
-    assert.equal(app.d.querySelector("#favs .chip.active").textContent.replace(/✕/, "").trim(), "Hütte");
+    assert.equal(chipName(app.d.querySelector("#favs .chip.active")), "Hütte");
     assert.ok(!app.d.getElementById("locBtn").classList.contains("active"));
   } finally { app.close(); }
 });

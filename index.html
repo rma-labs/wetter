@@ -36,6 +36,7 @@
   .chip .mv{color:var(--accent);padding:10px 14px;font-size:1rem;line-height:1}
   .chip{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
   .chip .x{color:var(--muted);font-size:.8rem}
+  .chip .fw{color:var(--muted);font-size:.8rem;white-space:nowrap}
   .modelbox{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;margin-left:auto}
   select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:6px 8px;font-size:.85rem}
   .card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:12px}
@@ -473,7 +474,7 @@
       b.className = "chip" + (!isLive(place) && sameP(f, place) ? " active" : "") + (editFavs ? " editing" : "");
       b.innerHTML = editFavs
         ? `<span class="mv" data-d="-1" style="visibility:${i ? "visible" : "hidden"}">◀</span>${esc(f.name)}<span class="mv" data-d="1" style="visibility:${i < favs.length - 1 ? "visible" : "hidden"}">▶</span>`
-        : esc(f.name) + ' <span class="x" title="Entfernen">✕</span>';
+        : esc(f.name) + (chipWx(f) ? ` <span class="fw">${chipWx(f)}</span>` : "") + ' <span class="x" title="Entfernen">✕</span>';
       let timer = null, longPressed = false;
       b.addEventListener("pointerdown", () => { longPressed = false; if (!editFavs && favs.length > 1) timer = setTimeout(() => { longPressed = true; editFavs = true; renderFavs(); }, 550); });
       ["pointerup", "pointerleave", "pointercancel"].forEach(t => b.addEventListener(t, () => clearTimeout(timer)));
@@ -529,11 +530,11 @@
   async function toggleFav(){
     if (isLive(place)) {
       if (!await fixLive()) return;
-      favs.push(place); store.set("wetter.favs", favs); renderFavs(); renderStar(); return;
+      favs.push(place); store.set("wetter.favs", favs); renderFavs(); renderStar(); loadFavWx(); return;
     }
     const i = favs.findIndex(f => sameP(f, place));
     if (i >= 0) favs.splice(i, 1); else favs.push(place);
-    store.set("wetter.favs", favs); renderFavs(); renderStar();
+    store.set("wetter.favs", favs); renderFavs(); renderStar(); loadFavWx();
   }
   async function setHome(){
     if (isLive(place) && !await fixLive()) return;
@@ -699,6 +700,35 @@
     const e = store.get(CACHE_KEY, {})[placeKey(place)];
     return e && Date.now() - e.at < CACHE_MAX_AGE ? e : null;
   }
+
+  // ---------- Favoriten auf einen Blick: aktuelle Temperatur und Symbol in der Favoritenleiste ----------
+  // Eine schlanke Abfrage für alle Favoriten gemeinsam (nur aktuelle Werte, „Automatisch“), höchstens alle 15 Min.
+  const FW_KEY = "wetter.favwx", FW_MS = 15 * 60 * 1000;
+  let favWx = store.get(FW_KEY, { at: 0, list: {} }), favWxBusy = false;
+  async function loadFavWx(){
+    const list = favs.filter(f => ok(+f.latitude) && ok(+f.longitude));
+    if (favWxBusy || !list.length) return;
+    const missing = list.some(f => !favWx.list[placeKey(f)]);
+    if (!missing && Date.now() - favWx.at < FW_MS) return;
+    favWxBusy = true;
+    try {
+      const params = new URLSearchParams({ latitude: list.map(f => (+f.latitude).toFixed(4)).join(","),
+        longitude: list.map(f => (+f.longitude).toFixed(4)).join(","), current: "temperature_2m,weather_code,is_day", timezone: "auto" });
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?" + params);
+      if (r.status === 429) return;
+      const d = await r.json(); if (!d || d.error) return;
+      const arr = Array.isArray(d) ? d : [d], next = {};
+      arr.forEach((x, i) => { if (x && x.current && list[i]) next[placeKey(list[i])] = { t: x.current.temperature_2m, c: x.current.weather_code, day: x.current.is_day }; });
+      favWx = { at: Date.now(), list: next }; store.set(FW_KEY, favWx);
+      renderFavs();
+    } catch {} finally { favWxBusy = false; }
+  }
+  // Wetter für einen Favoriten-Chip; beim gerade gezeigten Ort dieselben Werte wie in der Hauptanzeige
+  function chipWx(f){
+    const cur = !isLive(place) && sameP(f, place) && lastRender ? lastRender[0].current : null;
+    const w = cur ? { t: cur.temperature_2m, c: cur.weather_code, day: cur.is_day } : favWx.list[placeKey(f)];
+    return w && ok(w.t) ? `${wIcon(w.c, w.day ?? 1)}\u00A0${fmt(w.t)}°` : "";
+  }
   // Nach einem Neuladen der Seite (F5) den Kurzzeit-Speicher aus dem gespeicherten letzten Stand füllen,
   // damit auch dann innerhalb von 9 Min. nicht neu abgefragt wird
   function seedMemo(){
@@ -739,6 +769,7 @@
       lastLoad = Date.now(); offline = null;
       render(data, members, spread, m);
       saveCache([data, members, spread, m]);
+      loadFavWx();
       if (skillFor !== placeKey(place)) loadSkill();
     } catch (e) {
       if (my !== loadSeq) return;
@@ -902,7 +933,7 @@
       ${selDay && spread ? `<div class="sub" style="margin:-4px 0 10px"><span style="color:${CONF_DOT[spread.conf[dl.time.indexOf(selDay)]]}">●</span> ${CONF[spread.conf[dl.time.indexOf(selDay)]][1]} – ${esc(confReason(spread, dl.time.indexOf(selDay), (dl.snowfall_sum?.[dl.time.indexOf(selDay)] ?? 0) >= 0.5))}</div>` : ""}
       <div class="ctrl">${selDay ? "" : `<span>Zeitraum <span class="segs">${rseg(24)}${rseg(48)}</span></span>`}<span>Schritt <span class="segs">${seg(1)}${seg(3)}</span></span></div>
       <div class="hourly">${hourlySVG(hrs, hrs.length <= 9, !selDay)}</div>
-      ${legend("chart", `Balken = Niederschlag ${step === 3 ? "je 3 h" : "je Stunde"}: Regen blau (mm), Schnee weiß (cm), Schneeregen hellblau · Prozent = Wahrscheinlichkeit (ab 10 %) · Pfeil = Windrichtung, Zahl = Wind km/h, B = Böen${d.spread ? " · helles Band = Temperatur-Spanne der Modelle" : ""}${cons ? " · gestrichelt bzw. „B 45–70“ = höchster Einzelwert eines Modells" : ""}`)}</div>`;
+      ${legend("chart", `Balken = Niederschlag ${step === 3 ? "je 3 h" : "je Stunde"}: Regen blau (mm), Schnee weiß (cm), Schneeregen hellblau · Prozent = Wahrscheinlichkeit (ab 10 %) · Pfeil = Windrichtung, Zahl = Wind km/h, B = Böen · dunkler Hintergrund = Nacht${d.spread ? " · helles Band = Temperatur-Spanne der Modelle" : ""}${cons ? " · gestrichelt bzw. „B 45–70“ = höchster Einzelwert eines Modells" : ""}`)}</div>`;
 
     // 7 days
     const gMin = minOf(dl.temperature_2m_min), gMax = maxOf(dl.temperature_2m_max), span = Math.max(1, gMax - gMin);
@@ -966,6 +997,7 @@
     document.getElementById("star").onclick = toggleFav;
     document.getElementById("home").onclick = setHome;
     renderStar();
+    renderFavs();
   }
 
   // ---------- Trefferquote der letzten 7 Tage ----------
@@ -1172,6 +1204,13 @@
     // precip scale: at least 1 mm full height, sqrt so light rain stays visible
     const maxMm = Math.max(1, maxOf(hrs.flatMap(x => [x.mm || 0, x.mmMax || 0])));
     let head = `<svg ${fit ? `style="width:100%;max-width:${Math.round(W * 1.4)}px;height:auto;margin:auto"` : `width="${W}" height="${H}"`} viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">`;
+    // Nacht (Sonnenunter- bis -aufgang) dezent dunkler hinterlegen – zusammenhängende Nachtspalten als ein Band
+    for (let i = 0; i < hrs.length; i++) {
+      if (hrs[i].day !== 0) continue;
+      let j = i; while (j + 1 < hrs.length && hrs[j + 1].day === 0) j++;
+      head += `<rect class="night" x="${i * colW}" y="0" width="${(j - i + 1) * colW}" height="${H}" fill="#060c18" opacity=".35"/>`;
+      i = j;
+    }
     // time labels on top, day boundary (0 Uhr) as a subtle vertical line
     hrs.forEach((x, i) => {
       if (i > 0 && x.date !== hrs[i - 1].date) head += `<line x1="${i * colW}" y1="2" x2="${i * colW}" y2="${H - 2}" stroke="#9db0c9" stroke-opacity=".35" stroke-width="1"/>`;

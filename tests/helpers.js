@@ -52,11 +52,12 @@ function respond(r){
  * o.forecast(model, url) → Antwort (Objekt, Error zum Werfen, oder {__status:429})
  * o.geo(name, nurAT) → Trefferliste;  o.previous(model) → Previous-Runs-Antwort
  * o.storage → localStorage-Inhalt;  o.url → Adresse (z. B. mit #f=…);  o.offset → Uhr verstellen (ms)
+ * o.favwx(lat, lon, nr) → aktuelles Wetter für die Favoritenleiste {temperature_2m, weather_code, is_day} (Aufrufe in calls.favwx)
  * o.position → GPS-Antwort: {latitude, longitude, accuracy, delay?, timestamp?} oder {code} für einen Fehler,
  *              oder Funktion (optionen, nr) → so ein Objekt. Änderbar über app.gps.position. Aufrufe in app.gps.calls.
  */
 async function openApp(o = {}){
-  const calls = { forecast: [], geo: [], previous: [] };
+  const calls = { forecast: [], geo: [], previous: [], favwx: [] };
   const clock = { offset: o.offset || 0 }, vis = { state: "visible" };
   const gps = { calls: [], position: o.position ?? { latitude: 46.1234, longitude: 14.5678, accuracy: 20 } };
   const dom = new JSDOM(HTML, { runScripts: "dangerously", url: o.url || "https://rma-labs.github.io/wetter/", beforeParse(w){
@@ -77,6 +78,12 @@ async function openApp(o = {}){
         return respond({ results: (o.geo || (() => []))(name, u.includes("countryCode=AT")) });
       }
       if (u.includes("previous-runs")) { calls.previous.push(u); return respond(o.previous ? o.previous(modelOf(u)) : { error: true, reason: "test" }); }
+      if (!u.includes("hourly=")) {  // Sammelabfrage für die Favoritenleiste (nur aktuelle Werte, mehrere Orte)
+        calls.favwx.push(u);
+        const q = new URL(u).searchParams, la = q.get("latitude").split(","), lo = q.get("longitude").split(",");
+        const one = (k) => ({ current: { temperature_2m: 5 + k, weather_code: 3, is_day: 1, ...(o.favwx ? o.favwx(+la[k], +lo[k], k) : {}) } });
+        return respond(la.length > 1 ? la.map((_, k) => one(k)) : one(0));
+      }
       calls.forecast.push(u);
       return respond((o.forecast || (() => forecast()))(modelOf(u), u));
     };
@@ -93,7 +100,9 @@ async function openApp(o = {}){
     async search(name){ const q = d.getElementById("q"); q.value = name; q.dispatchEvent(new w.Event("input")); await wait(330); },
     async pick(name){ await this.search(name); d.querySelector("#suggest button:not([disabled])").click(); await wait(100); },
     text: sel => (d.querySelector(sel)?.textContent || "").replace(/\s+/g, " ").trim(),
-    chips: () => [...d.querySelectorAll("#favs .chip")].map(c => c.textContent.replace(/[✕◀▶]/g, "").trim()),
+    // Namen der Favoriten-Chips (ohne Wetteranzeige, ✕ und Pfeile)
+    chips: () => [...d.querySelectorAll("#favs .chip")].map(c => chipName(c)),
+    chipWx: () => [...d.querySelectorAll("#favs .chip .fw")].map(e => e.textContent.replace(/\s+/g, " ")),
     hourLabels: () => [...d.querySelector(".hourly svg").children].filter(n => n.tagName === "text").map(t => t.textContent),
     chartTexts: () => [...d.querySelectorAll(".hourly svg g text")].map(t => t.textContent),
     // Namensdialog beantworten: Name eintippen und speichern (null = abbrechen)
@@ -116,6 +125,8 @@ async function openApp(o = {}){
   };
 }
 
+const chipName = c => { const x = c.cloneNode(true); x.querySelectorAll(".fw, .x").forEach(e => e.remove()); return x.textContent.replace(/[◀▶]/g, "").trim(); };
+
 const F = (name, lat, lon = 14, extra = {}) => ({ name, admin1: "", latitude: lat, longitude: lon, ...extra });
 
-module.exports = { openApp, forecast, times, addDays, wait, MODELS, DAY0, F };
+module.exports = { openApp, forecast, times, addDays, wait, MODELS, DAY0, F, chipName };

@@ -125,3 +125,28 @@ test("Teilen gemerkter GPS-Orte: genau, gerundet, weglassen, abbrechen", async (
     assert.match(plain.d.getElementById("shareText").value, /#f=/);
   } finally { plain.close(); }
 });
+
+test("Favoritenleiste zeigt Symbol und Temperatur – eine gemeinsame Abfrage, höchstens alle 15 Min.", async () => {
+  const favs = [F("Wien", 48.2, 16.37), F("Villach", 46.61, 13.85), F("Hütte", 46.7, 13.9, { own: true, acc: 15 })];
+  const favwx = lat => lat > 48 ? { temperature_2m: 3.4, weather_code: 0 } : lat > 46.65 ? { temperature_2m: -2, weather_code: 45 } : { temperature_2m: 1.2, weather_code: 2 };
+  const app = await openApp({ storage: { "wetter.favs": favs, "wetter.place": favs[0] }, favwx, geo });
+  let storage;
+  try {
+    assert.equal(app.calls.favwx.length, 1, "eine Abfrage für alle");
+    assert.match(app.calls.favwx[0], /latitude=48\.2000%2C46\.6100%2C46\.7000/);
+    // Wien ist gerade gezeigt → dieselben Werte wie oben in der Hauptanzeige (Konsens), die anderen aus der Sammelabfrage
+    assert.deepEqual(app.chipWx(), ["☁️ 5°", "⛅ 1°", "🌫️ -2°"]);
+    storage = app.storage();
+    // neuer Favorit → sofort nachladen
+    await app.pick("Linz"); app.d.getElementById("star").click(); await wait(80);
+    assert.equal(app.calls.favwx.length, 2);
+    assert.equal(app.chipWx().length, 4);
+    // Bearbeiten-Modus: ohne Wetteranzeige
+    [...app.d.querySelectorAll("#favs .chip")].pop().click();
+    assert.equal(app.chipWx().length, 0);
+  } finally { app.close(); }
+  const f5 = await openApp({ storage, favwx });
+  try { assert.equal(f5.calls.favwx.length, 0, "F5 innerhalb von 15 Min.: gespeicherte Werte"); assert.equal(f5.chipWx().length, 3); } finally { f5.close(); }
+  const later = await openApp({ storage, favwx, offset: 16 * 60 * 1000 });
+  try { assert.equal(later.calls.favwx.length, 1, "nach 15 Min. neu"); } finally { later.close(); }
+});
