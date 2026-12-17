@@ -74,7 +74,8 @@ test("Stundengrafik: Schnee weiß in cm, Schneeregen hellblau, Regen blau in mm"
     const bars = [...app.d.querySelectorAll(".hourly svg rect.pbar")].map(r => r.getAttribute("fill"));
     assert.deepEqual(bars, ["#ffffff", "#4fc3f7", "#bcd6f5"]);
     const t = app.chartTexts().map(norm);
-    assert.ok(t.includes("0,7 cm")); assert.ok(t.includes("0,8")); assert.ok(t.includes("1,0"));
+    assert.ok(t.includes("0,7")); assert.ok(t.includes("0,8")); assert.ok(t.includes("1,0"));
+    assert.ok(!t.some(x => /cm|mm/.test(x)), "keine Einheiten in den Balkenzahlen: " + t.filter(x => /cm|mm/.test(x)));
   } finally { app.close(); }
 });
 

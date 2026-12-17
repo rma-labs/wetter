@@ -959,7 +959,7 @@
       ${selDay && spread ? `<div class="sub" style="margin:-4px 0 10px"><span style="color:${CONF_DOT[spread.conf[dl.time.indexOf(selDay)]]}">●</span> ${CONF[spread.conf[dl.time.indexOf(selDay)]][1]} – ${esc(confReason(spread, dl.time.indexOf(selDay), (dl.snowfall_sum?.[dl.time.indexOf(selDay)] ?? 0) >= 0.5))}</div>` : ""}
       <div class="ctrl">${selDay ? "" : `<span>Zeitraum <span class="segs">${rseg(24)}${rseg(48)}</span></span>`}<span>Schritt <span class="segs">${seg(1)}${seg(3)}</span></span></div>
       <div class="hourly">${hourlySVG(hrs, hrs.length <= 9, !selDay, dl.time.map((_, k) => [dl.sunrise?.[k], dl.sunset?.[k]]))}</div>
-      ${legend("chart", `Balken = Niederschlag ${step === 3 ? "je 3 h" : "je Stunde"}: Regen blau (mm), Schnee weiß (cm), Schneeregen hellblau · Prozent = Wahrscheinlichkeit (ab 10 %) · Pfeil = Windrichtung, Zahl = Wind km/h, B = Böen · dunkler Hintergrund = Nacht${d.spread ? " · helles Band = Temperatur-Spanne der Modelle" : ""}${cons ? " · gestrichelt bzw. „B 45–70“ = höchster Einzelwert eines Modells" : ""}`)}</div>`;
+      ${legend("chart", `Balken = Niederschlag ${step === 3 ? "je 3 h" : "je Stunde"}: Regen blau, Schneeregen hellblau (Zahl in mm), Schnee weiß (Zahl in cm) · Prozent = Wahrscheinlichkeit (ab 10 %) · Pfeil = Windrichtung, Zahl = Wind km/h, B = Böen · dunkler Hintergrund = Nacht${d.spread ? " · helles Band = Temperatur-Spanne der Modelle" : ""}${cons ? " · gestrichelt bzw. „B 45–70“ = höchster Einzelwert eines Modells" : ""}`)}</div>`;
 
     // 7 days
     const gMin = minOf(dl.temperature_2m_min), gMax = maxOf(dl.temperature_2m_max), span = Math.max(1, gMax - gMin);
@@ -1299,7 +1299,7 @@
         const hBar = Math.max(3, Math.sqrt(mm / maxMm) * barMax);
         // Klasse „pbar“ (nicht „bar“: das ist der 6 px hohe Temperaturbalken der 7-Tage-Liste und würde per CSS die Höhe setzen)
         s += `<rect class="pbar" x="${cx(i) - 9}" y="${barBase - hBar}" width="18" height="${hBar}" rx="3" fill="${col}" opacity="${f >= 0.6 ? .95 : .85}"/>`;
-        const lbl = f >= 0.6 ? (x.sn >= 0.1 ? fmt1(x.sn) + "\u00A0cm" : "") : mm >= 0.2 ? fmt1(mm) : "";
+        const lbl = f >= 0.6 ? (x.sn >= 0.1 ? fmt1(x.sn) : "") : mm >= 0.2 ? fmt1(mm) : "";
         if (lbl) { s += `<text x="${cx(i)}" y="${barBase - Math.max(hBar, hi) - 3}" text-anchor="middle" font-size="9" fill="${col}">${lbl}</text>`;
           box(i, barBase - Math.max(hBar, hi) - 3, 9, lbl.replace("\u00A0", " ")); }
       }
