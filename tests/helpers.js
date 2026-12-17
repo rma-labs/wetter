@@ -52,16 +52,23 @@ function respond(r){
  * o.forecast(model, url) → Antwort (Objekt, Error zum Werfen, oder {__status:429})
  * o.geo(name, nurAT) → Trefferliste;  o.previous(model) → Previous-Runs-Antwort
  * o.storage → localStorage-Inhalt;  o.url → Adresse (z. B. mit #f=…);  o.offset → Uhr verstellen (ms)
+ * o.position → GPS-Antwort: {latitude, longitude, accuracy, delay?, timestamp?} oder {code} für einen Fehler,
+ *              oder Funktion (optionen, nr) → so ein Objekt. Änderbar über app.gps.position. Aufrufe in app.gps.calls.
  */
 async function openApp(o = {}){
   const calls = { forecast: [], geo: [], previous: [] };
   const clock = { offset: o.offset || 0 }, vis = { state: "visible" };
+  const gps = { calls: [], position: o.position ?? { latitude: 46.1234, longitude: 14.5678, accuracy: 20 } };
   const dom = new JSDOM(HTML, { runScripts: "dangerously", url: o.url || "https://rma-labs.github.io/wetter/", beforeParse(w){
     w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
     for (const [k, v] of Object.entries(o.storage || {})) w.localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
     w.Date.now = () => Date.now() + clock.offset;
     Object.defineProperty(w.document, "visibilityState", { configurable: true, get: () => vis.state });
-    w.navigator.geolocation = { getCurrentPosition: ok => ok({ coords: { latitude: 46.1234, longitude: 14.5678 } }) };
+    w.navigator.geolocation = { getCurrentPosition: (ok, fail, opts) => {
+      gps.calls.push(opts || {});
+      const r = typeof gps.position === "function" ? gps.position(opts || {}, gps.calls.length) : gps.position;
+      setTimeout(() => r.code ? fail({ code: r.code }) : ok({ coords: { accuracy: 20, ...r }, timestamp: r.timestamp ?? Date.now() + clock.offset }), r.delay ?? 5);
+    } };
     w.fetch = async input => {
       const u = String(input);
       if (u.includes("geocoding")) {
@@ -79,7 +86,7 @@ async function openApp(o = {}){
   await wait(o.settle ?? 150);
   const w = dom.window, d = w.document;
   return {
-    dom, w, d, calls, clock, vis, errors,
+    dom, w, d, calls, clock, vis, errors, gps,
     close: () => w.close(),
     storage(){ const s = {}; for (let i = 0; i < w.localStorage.length; i++){ const k = w.localStorage.key(i); s[k] = w.localStorage.getItem(k); } return s; },
     async model(v){ const s = d.getElementById("model"); s.value = v; s.dispatchEvent(new w.Event("change")); await wait(80); },
@@ -89,6 +96,15 @@ async function openApp(o = {}){
     chips: () => [...d.querySelectorAll("#favs .chip")].map(c => c.textContent.replace(/[✕◀▶]/g, "").trim()),
     hourLabels: () => [...d.querySelector(".hourly svg").children].filter(n => n.tagName === "text").map(t => t.textContent),
     chartTexts: () => [...d.querySelectorAll(".hourly svg g text")].map(t => t.textContent),
+    // Namensdialog beantworten: Name eintippen und speichern (null = abbrechen)
+    async answer(name){
+      const dlg = d.getElementById("nameDlg");
+      if (dlg.hidden) throw new Error("Namensdialog ist nicht offen");
+      if (name === null) d.getElementById("nameCancel").click();
+      else { const inp = d.getElementById("nameInput"); inp.value = name; inp.dispatchEvent(new w.Event("input")); d.getElementById("nameOk").click(); }
+      await wait(30);
+    },
+    async locate(){ d.getElementById("locBtn").click(); await wait(120); },
     inversion: () => [...d.querySelectorAll(".snowl")].map(x => x.textContent.replace(/\s+/g, " ").trim()).find(t => t.includes("Inversion")) || null,
   };
 }

@@ -52,13 +52,15 @@ test("Favoriten: Stern, Startort, Zurücksetzen, Umsortieren", async () => {
   } finally { app.close(); }
 });
 
-test("Teilen per Link: ohne GPS, Übernahme ja/nein, kaputte Links ignoriert", async () => {
+test("Teilen per Link: benannte Orte ja, Live-Standort nein, Übernahme ja/nein, kaputte Links ignoriert", async () => {
   const sender = await openApp({ geo });
   let link;
   try {
     await sender.pick("Wörgl"); sender.d.getElementById("star").click(); sender.d.getElementById("home").click();
     await sender.pick("Wanstead"); sender.d.getElementById("star").click();
-    sender.d.getElementById("locBtn").click(); await new Promise(r => setTimeout(r, 80)); sender.d.getElementById("star").click();
+    // selbst benannter Standort wird geteilt, der Live-Standort nicht
+    await sender.locate(); sender.d.getElementById("star").click(); await sender.answer("Hütte");
+    await sender.locate();
     sender.d.getElementById("shareBtn").click();
     link = sender.d.getElementById("shareText").value;
     assert.match(link, /^https:\/\/rma-labs\.github\.io\/wetter\/#f=[A-Za-z0-9_-]+$/);
@@ -69,7 +71,7 @@ test("Teilen per Link: ohne GPS, Übernahme ja/nein, kaputte Links ignoriert", a
   try {
     assert.match(yes.text("#importBanner"), /Startort: Wörgl/);
     yes.d.getElementById("impYes").click(); await new Promise(r => setTimeout(r, 80));
-    assert.deepEqual(yes.chips().filter(c => c !== "↕"), ["Linz", "Wörgl", "Wien", "Wanstead"], "ergänzt, ohne Doppelte, ohne GPS");
+    assert.deepEqual(yes.chips().filter(c => c !== "↕"), ["Linz", "Wörgl", "Wien", "Wanstead", "Hütte"], "ergänzt, ohne Doppelte, ohne Live-Standort");
     assert.equal(yes.w.location.hash, "");
     assert.match(yes.text(".place"), /^Wörgl/);
     const gb = JSON.parse(yes.storage()["wetter.favs"]).find(f => f.name === "Wanstead");

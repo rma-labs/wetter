@@ -88,6 +88,20 @@
        font-family:ui-monospace,monospace;font-size:.75rem;padding:8px}
   .btn{background:var(--accent);color:#1a1a1a;border:0;border-radius:10px;padding:9px 14px;font-weight:600;font-size:.9rem;cursor:pointer;margin:6px 6px 6px 0}
   .btn.sec{background:var(--card2);color:var(--text)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .chip.busy{opacity:.6}
+  /* Live-Standort: Genauigkeit / Status unter dem Ortsnamen */
+  .locline{font-size:.8rem;margin-top:3px;color:var(--muted)}
+  .locline.warn{color:var(--accent)}
+  .notice{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--accent);padding:10px 14px}
+  /* Namensdialog (Standort merken, Favorit umbenennen) */
+  .dlg{position:fixed;inset:0;background:rgba(5,10,20,.65);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+  .dlg[hidden]{display:none}
+  .dlgbox{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;width:100%;max-width:380px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+  .dlgbox input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem;outline:none;margin:12px 0 4px}
+  .dlgbox input:focus{border-color:var(--accent)}
+  .dlgbtns{display:flex;justify-content:flex-end}
+  .edithint{flex-basis:100%;font-size:.75rem;color:var(--muted)}
   .ctrl{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:.75rem;margin:-2px 0 10px}
   .ctrl>span{display:inline-flex;align-items:center;gap:6px}
   .segs{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -121,14 +135,24 @@
 </div>
 
 <div id="importBanner"></div>
+<div id="notice"></div>
 <div id="out"><div class="msg">Lade …</div></div>
+
+<div id="nameDlg" class="dlg" hidden>
+  <form class="dlgbox" autocomplete="off">
+    <div id="nameTitle" style="font-weight:600"></div>
+    <div id="nameHint" class="sub" style="margin-top:4px"></div>
+    <input id="nameInput" maxlength="40" enterkeyhint="done" placeholder="z. B. Hütte, Büro, Eltern" aria-label="Name">
+    <div class="dlgbtns"><button id="nameCancel" type="button" class="btn sec">Abbrechen</button><button id="nameOk" type="submit" class="btn" style="margin-right:0">Speichern</button></div>
+  </form>
+</div>
 
 <footer><span class="sub">🏠 = Startort festlegen (auch für „Zurücksetzen“)</span><br>Daten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)
   · <button id="resetBtn" class="linkbtn" type="button">Zurücksetzen</button>
   · <button id="shareBtn" class="linkbtn" type="button">Favoriten per Link teilen</button>
   <div id="sharePanel" class="panel">
     <div style="margin-bottom:8px">Link mit deinem <b>Startort</b> und deinen <b>Favoriten</b>. Wer ihn öffnet, wird gefragt, ob er sie übernehmen will.
-      „Mein Standort“ (GPS) ist aus Datenschutzgründen nicht enthalten.</div>
+      Dein aktueller Standort (📍) ist aus Datenschutzgründen nicht enthalten, selbst benannte Orte schon.</div>
     <textarea id="shareText" readonly style="height:70px"></textarea>
     <button id="shareCopy" class="btn sec" type="button">📋 Link kopieren</button>
     <span id="shareMsg" class="sub"></span>
@@ -159,6 +183,21 @@
   let home  = store.get("wetter.home", DEFAULT);
   let place = store.get("wetter.place", home);
   let favs  = store.get("wetter.favs", PRESET.favs && PRESET.favs.length ? PRESET.favs : [home]);
+  // „Mein Standort“ ist immer live (📍). Früher gespeicherte, eingefrorene GPS-Positionen in Favoriten und Startort
+  // werden zu festen Orten „Gemerkter Standort“ (umbenennbar); der zuletzt gezeigte Ort wird wieder live.
+  {
+    const names = new Map(); let n = 0;
+    const fix = p => {
+      if (!p || p.live || p.name !== "Mein Standort") return p;
+      const k = (+p.latitude).toFixed(3) + "," + (+p.longitude).toFixed(3);
+      if (!names.has(k)) { n++; names.set(k, "Gemerkter Standort" + (n > 1 ? " " + n : "")); }
+      return { ...p, name: names.get(k) };
+    };
+    const h2 = fix(home), f2 = favs.map(fix);
+    if (h2 !== home) { home = h2; store.set("wetter.home", home); }
+    if (f2.some((f, i) => f !== favs[i])) { favs = f2; store.set("wetter.favs", favs); }
+    if (place && place.name === "Mein Standort" && !place.live) { place = { ...place, live: true }; store.set("wetter.place", place); }
+  }
   const modelSel = document.getElementById("model");
   modelSel.value = store.get("wetter.model", "consensus");
   if (!modelSel.value) modelSel.value = "consensus";
@@ -257,13 +296,100 @@
   }
 
   // ---------- geolocation ----------
-  document.getElementById("locBtn").onclick = () => {
-    if (!navigator.geolocation) return showErr("Standort wird von diesem Browser nicht unterstützt.");
-    navigator.geolocation.getCurrentPosition(pos => {
-      const { latitude, longitude } = pos.coords;
-      setPlace({ name: "Mein Standort", admin1: "", latitude, longitude });
-    }, () => showErr("Standort konnte nicht ermittelt werden (Berechtigung?)."), { timeout: 10000, maximumAge: 600000 });
-  };
+  // „Mein Standort“ ist live: jedes Tippen auf 📍, der Start und die Rückkehr in die App ermitteln die Position neu.
+  // Zuerst genaues GPS (Position max. 30 s alt); scheitert das, eine grobe Position (WLAN/Mobilfunk) als Notlösung.
+  const LIVE_NAME = "Mein Standort";
+  const isLive = p => !!p && (!!p.live || p.name === LIVE_NAME);
+  const ACC_WARN = 500;   // ab dieser Ungenauigkeit (m) Hinweis anzeigen
+  const MOVE_MIN = 100;   // kleinere Verschiebungen behalten den Ort bei (spart Abrufe)
+  let locating = false, locErr = "", placeVer = 0;
+  const distM = (a, b) => { const r = Math.PI / 180, x = (b.longitude - a.longitude) * r * Math.cos((a.latitude + b.latitude) / 2 * r), y = (b.latitude - a.latitude) * r; return Math.hypot(x, y) * 6371000; };
+  const fmtAcc = m => m < 1000 ? `±${Math.round(m)} m` : `±${(m / 1000).toFixed(1).replace(".", ",")} km`;
+  const fmtTime = ts => new Intl.DateTimeFormat("de-AT", Date.now() - ts > 20 * 3600e3
+    ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" }).format(new Date(ts));
+  const getPos = opts => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, opts));
+  async function locate(){
+    if (!navigator.geolocation) throw { code: 0 };
+    try { return await getPos({ enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 }); }
+    catch (e) { if (e && e.code === 1) throw e; return await getPos({ enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 }); }
+  }
+  const locMsg = e => ({
+    0: "Standort wird von diesem Browser nicht unterstützt",
+    1: "Standortzugriff nicht erlaubt – bitte in den Einstellungen für diese Seite bzw. App erlauben",
+    2: "Standort derzeit nicht verfügbar – ist die Standortfunktion am Handy eingeschaltet?",
+    3: "Standort konnte nicht rechtzeitig ermittelt werden" })[e && e.code] || "Standort konnte nicht ermittelt werden";
+  async function useLocation(){
+    if (locating) return;
+    const ver = placeVer;
+    locating = true; locErr = ""; renderLoc();
+    try {
+      const pos = await locate();
+      if (ver !== placeVer) return; // inzwischen anderen Ort gewählt → Ergebnis verwerfen
+      const p = { name: LIVE_NAME, admin1: "", live: true, latitude: +pos.coords.latitude.toFixed(5), longitude: +pos.coords.longitude.toFixed(5),
+                  acc: Math.round(pos.coords.accuracy || 0) || null, at: pos.timestamp || Date.now() };
+      if (isLive(place) && distM(place, p) < MOVE_MIN) { place = { ...place, live: true, acc: p.acc, at: p.at }; store.set("wetter.place", place); load(); }
+      else setPlace(p);
+    } catch (e) {
+      if (ver !== placeVer) return;
+      locErr = locMsg(e);
+      if (isLive(place)) load(); else showNotice("📍 " + locErr + ".");
+    } finally { locating = false; renderLoc(); }
+  }
+  // Statuszeile unter dem Ortsnamen (nur beim Live-Standort)
+  function locLineHtml(){
+    if (!isLive(place)) return "";
+    let txt, warn = false;
+    if (locating) txt = "Standort wird aktualisiert …";
+    else if (locErr) { txt = "⚠ " + locErr + (place.at ? " – Position von " + fmtTime(place.at) : ""); warn = true; }
+    else {
+      const old = place.at && Date.now() - place.at > 2 * 60000 ? "Position von " + fmtTime(place.at) : "";
+      if (ok(place.acc) && place.acc > ACC_WARN) {
+        txt = `⚠ Ungenau (${fmtAcc(place.acc)}): Seehöhe und Werte können abweichen. Tipp: am Handy „genauen Standort“ erlauben.` + (old ? " · " + old : "");
+        warn = true;
+      } else txt = [ok(place.acc) ? "Genauigkeit " + fmtAcc(place.acc) : "", old].filter(Boolean).join(" · ");
+    }
+    if (!txt) return "";
+    return `<div id="locLine" class="locline${warn ? " warn" : ""}">${esc(txt)}${locErr && !locating ? ' <button id="locRetry" class="linkbtn" type="button">↻ erneut</button>' : ""}</div>`;
+  }
+  function renderLoc(){
+    const b = document.getElementById("locBtn");
+    b.textContent = locating ? "📍 Suche …" : "📍 Mein Standort";
+    b.classList.toggle("active", isLive(place) && !locating);
+    b.classList.toggle("busy", locating);
+    const l = document.getElementById("locLine"), html = locLineHtml();
+    if (l) l.outerHTML = html || "";
+    else if (html) { const sub = document.querySelector("#out .now .sub"); if (sub) sub.insertAdjacentHTML("afterend", html); }
+    const m = document.querySelector("#out > .msg");
+    if (m && locating && isLive(place)) m.textContent = "📍 Standort wird ermittelt …";
+  }
+  document.getElementById("locBtn").onclick = () => { hideNotice(); useLocation(); };
+  document.addEventListener("click", e => { if (e.target && e.target.id === "locRetry") useLocation(); });
+
+  // ---------- kleine Hinweise und Namensdialog ----------
+  function showNotice(msg){
+    const el = document.getElementById("notice");
+    el.innerHTML = `<div class="card notice"><span>${esc(msg)}</span><button class="linkbtn" type="button" aria-label="Schließen">✕</button></div>`;
+    el.querySelector("button").onclick = hideNotice;
+  }
+  function hideNotice(){ document.getElementById("notice").innerHTML = ""; }
+  // Fragt nach einem Namen; liefert ihn oder null (abgebrochen)
+  function askName(title, hint, initial = ""){
+    return new Promise(resolve => {
+      const dlg = document.getElementById("nameDlg"), inp = document.getElementById("nameInput"), okBtn = document.getElementById("nameOk");
+      const hintEl = document.getElementById("nameHint");
+      document.getElementById("nameTitle").textContent = title;
+      hintEl.textContent = hint; hintEl.style.display = hint ? "block" : "none";
+      inp.value = initial; okBtn.disabled = !initial.trim();
+      inp.oninput = () => { okBtn.disabled = !inp.value.trim(); };
+      const done = v => { dlg.hidden = true; resolve(v); };
+      dlg.querySelector("form").onsubmit = e => { e.preventDefault(); const v = inp.value.trim().slice(0, 40); if (v) done(v); };
+      document.getElementById("nameCancel").onclick = () => done(null);
+      dlg.onclick = e => { if (e.target === dlg) done(null); };
+      inp.onkeydown = e => { if (e.key === "Escape") done(null); };
+      dlg.hidden = false;
+      setTimeout(() => { try { inp.focus(); inp.select(); } catch {} }, 30);
+    });
+  }
 
   // ---------- favourites ----------
   // Favoriten: Tipp = Ort wählen, ✕ = entfernen. Umsortieren über „↕“ oder langes Drücken auf einen Favoriten.
@@ -287,6 +413,7 @@
         const mv = e.target.closest(".mv");
         if (editFavs) {
           if (mv) { const j = i + +mv.dataset.d; if (j >= 0 && j < favs.length) { [favs[i], favs[j]] = [favs[j], favs[i]]; saveFavs(); } }
+          else renameFav(i);
           return;
         }
         if (e.target.classList.contains("x")) { favs.splice(i, 1); saveFavs(); return; }
@@ -301,14 +428,44 @@
       t.onclick = () => { editFavs = !editFavs; renderFavs(); };
       el.appendChild(t);
     }
+    if (editFavs) {
+      const hint = document.createElement("span"); hint.className = "edithint";
+      hint.textContent = "◀ ▶ verschieben · Namen antippen zum Umbenennen";
+      el.appendChild(hint);
+    }
+    renderLoc();
+  }
+  async function renameFav(i){
+    const f = favs[i]; if (!f) return;
+    const name = await askName("Favorit umbenennen", "", f.name);
+    if (!name || name === f.name || favs[i] !== f) return;
+    if (sameP(home, f)) { home = { ...home, name }; store.set("wetter.home", home); }
+    if (!isLive(place) && sameP(place, f)) { place = { ...place, name }; store.set("wetter.place", place); if (lastRender) render(...lastRender); }
+    favs[i] = { ...f, name }; saveFavs();
   }
 
-  function toggleFav(){
+  // Live-Standort merken = als festen, benannten Ort speichern (wandert dann nicht mehr mit)
+  async function fixLive(){
+    const name = await askName("Diesen Standort merken",
+      "Er wird als fester Ort gespeichert und wandert nicht mit. Für deinen jeweils aktuellen Standort gibt es den 📍-Knopf.");
+    if (!name || !isLive(place)) return false;
+    placeVer++; // laufende Ortung verwerfen
+    place = { name, admin1: "", latitude: place.latitude, longitude: place.longitude, ...(ok(lastElev) ? { elevation: lastElev } : {}), own: true };
+    store.set("wetter.place", place);
+    if (lastRender) render(...lastRender);
+    return true;
+  }
+  async function toggleFav(){
+    if (isLive(place)) {
+      if (!await fixLive()) return;
+      favs.push(place); store.set("wetter.favs", favs); renderFavs(); renderStar(); return;
+    }
     const i = favs.findIndex(f => sameP(f, place));
     if (i >= 0) favs.splice(i, 1); else favs.push(place);
     store.set("wetter.favs", favs); renderFavs(); renderStar();
   }
-  function setHome(){
+  async function setHome(){
+    if (isLive(place) && !await fixLive()) return;
     home = { name: place.name, admin1: place.admin1 || "", cc: place.cc || "", latitude: place.latitude, longitude: place.longitude, elevation: place.elevation };
     store.set("wetter.home", home);
     if (!favs.some(f => sameP(f, home))) { favs.unshift(home); store.set("wetter.favs", favs); renderFavs(); }
@@ -316,12 +473,12 @@
   }
   function renderStar(){
     const s = document.getElementById("star"); if (!s) return;
-    const on = favs.some(f => sameP(f, place));
+    const live = isLive(place), on = !live && favs.some(f => sameP(f, place));
     s.classList.toggle("on", on); s.textContent = on ? "★" : "☆";
-    s.title = on ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen";
+    s.title = live ? "Diesen Standort als festen Ort merken" : on ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen";
     const hb = document.getElementById("home");
-    if (hb) { const isHome = sameP(home, place); hb.style.opacity = isHome ? "1" : ".35";
-      hb.title = isHome ? "Das ist dein Startort" : "Als Startort festlegen"; }
+    if (hb) { const isHome = !live && sameP(home, place); hb.style.opacity = isHome ? "1" : ".35";
+      hb.title = live ? "Diesen Standort benennen und als Startort festlegen" : isHome ? "Das ist dein Startort" : "Als Startort festlegen"; }
   }
 
   modelSel.onchange = () => { store.set("wetter.model", modelSel.value); load(); };
@@ -331,7 +488,7 @@
     setPlace(home);
   };
 
-  function setPlace(p){ place = p; store.set("wetter.place", p); renderFavs(); load(); }
+  function setPlace(p){ placeVer++; place = p; store.set("wetter.place", p); hideNotice(); renderFavs(); load(); }
   function showErr(m){ document.getElementById("out").innerHTML = '<div class="card msg err">' + esc(m) + '</div>'; }
 
   // ---------- data ----------
@@ -454,13 +611,15 @@
 
   let loadSeq = 0;
   let lastLoad = 0, offline = null, offlineWhy = ""; // offline = Zeitpunkt der gezeigten zwischengespeicherten Daten
-  // Letzter erfolgreicher Stand pro Ort (max. 5 Orte), damit ohne Netz etwas angezeigt werden kann
+  // Letzter erfolgreicher Stand pro Ort (max. 6 Orte), damit ohne Netz etwas angezeigt werden kann
   const CACHE_KEY = "wetter.cache", CACHE_MAX_AGE = 48 * 3600 * 1000;
   const placeKey = p => (+p.latitude).toFixed(3) + "," + (+p.longitude).toFixed(3);
   function saveCache(args){
     const c = store.get(CACHE_KEY, {}), k = placeKey(place);
     c[k] = { at: Date.now(), args };
-    Object.keys(c).sort((a, b) => c[b].at - c[a].at).slice(5).forEach(x => delete c[x]);
+    // Vorrang: aktueller Ort, dann Startort und Favoriten, dann die zuletzt gezeigten (Live-Standorte verdrängen so keine Favoriten)
+    const keep = new Set([home, ...favs].map(placeKey)), rank = x => x === k ? 2 : keep.has(x) ? 1 : 0;
+    Object.keys(c).sort((a, b) => rank(b) - rank(a) || c[b].at - c[a].at).slice(6).forEach(x => delete c[x]);
     store.set(CACHE_KEY, c);
   }
   function readCache(){
@@ -527,12 +686,14 @@
   let range = store.get("wetter.range", 24) === 48 ? 48 : 24; // Zeitraum der Stundengrafik (ohne gewählten Tag)
   let showWhy = false; // Begründung der Ampel eingeblendet?
   let selDay = null; // gewählter Tag (JJJJ-MM-TT) für die Stundengrafik; null = nächste 24 h
+  let lastElev = null;
   function render(d, members, spread, mode){
     lastRender = [d, members, spread, mode];
     const c = d.current, h = d.hourly, dl = d.daily;
     const updated = (c.time || "").slice(11, 16);
     const sunrise = (dl.sunrise?.[0] || "").slice(11, 16), sunset = (dl.sunset?.[0] || "").slice(11, 16);
     const elev = ok(d.elevation) ? d.elevation : place.elevation;
+    lastElev = ok(elev) ? Math.round(elev) : null;
 
     // index of current hour
     const nowKey = (c.time || "").slice(0, 13);
@@ -601,8 +762,9 @@
     <div class="card">
       <div class="now">
         <div>
-          <div class="place">${esc(placeLabel(place))}${flag(place.cc)} <button id="star" class="star" type="button">☆</button> <button id="home" class="star" type="button">🏠</button></div>
+          <div class="place">${isLive(place) ? "📍 " : ""}${esc(placeLabel(place))}${flag(place.cc)} <button id="star" class="star" type="button">☆</button> <button id="home" class="star" type="button">🏠</button></div>
           <div class="sub">${esc(wText(c.weather_code))} · Stand ${esc(updated)} · ${fmt(elev)} m</div>
+          ${locLineHtml()}
           <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
             <div class="temp">${fmt(c.temperature_2m)}°</div>
             <div class="sub">Gefühlt ${fmt(c.apparent_temperature)}°<br>
@@ -867,7 +1029,7 @@
 
   // ---------- Favoriten per Link teilen ----------
   // Format: #f=<base64url von JSON [homeIndex, [[name, region, lat, lon, land?], …]]>
-  const isGps = p => p.name === "Mein Standort";
+  const isGps = isLive; // der Live-Standort wird nie geteilt, selbst benannte Orte schon
   const b64e = str => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const b64d = str => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)));
   function shareLink(){
@@ -928,14 +1090,22 @@
   // ---------- automatisch aktualisieren ----------
   // Beim Zurückkehren in die App (aus dem Hintergrund) neu laden, wenn die Daten älter als 10 Minuten sind
   const REFRESH_MS = 10 * 60 * 1000;
-  const refreshIfStale = () => { if (document.visibilityState === "visible" && lastLoad && Date.now() - lastLoad > REFRESH_MS) load(); };
+  // beim Live-Standort auch die Position neu ermitteln
+  const refresh = () => isLive(place) ? useLocation() : load();
+  const refreshIfStale = () => { if (document.visibilityState === "visible" && lastLoad && Date.now() - lastLoad > REFRESH_MS) refresh(); };
   document.addEventListener("visibilitychange", refreshIfStale);
   window.addEventListener("online", () => { if (offline) load(); });
   window.addEventListener("pageshow", e => { if (e.persisted) refreshIfStale(); });
   // Bleibt die App sichtbar offen (z. B. am Tablet), alle 30 Minuten aktualisieren
-  setInterval(() => { if (document.visibilityState === "visible") load(); }, 30 * 60 * 1000);
+  setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 30 * 60 * 1000);
   renderFavs();
-  load();
+  // Start mit Live-Standort: Position neu ermitteln. Ein frischer Stand (< 9 Min.) wird sofort gezeigt,
+  // sonst wird erst nach der Ortung geladen (keine Abrufe für eine veraltete Position).
+  if (isLive(place)) {
+    const e = store.get(CACHE_KEY, {})[placeKey(place)];
+    if (e && Date.now() - e.at < MEMO_MS) load();
+    useLocation();
+  } else load();
 })();
 </script>
 <script>
