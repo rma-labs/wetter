@@ -92,6 +92,12 @@
   .chip.busy{opacity:.6}
   /* Live-Standort: Genauigkeit / Status unter dem Ortsnamen */
   .locline{font-size:.8rem;margin-top:3px;color:var(--muted)}
+  /* Live-Standort: der Pin „sendet“ – ein Ring geht wie ein GPS-Signal unter ihm auf */
+  .livepin{position:relative;display:inline-block}
+  .livepin::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:5px;margin-left:-6px;border-radius:50%;
+    border:2px solid #ef4444;animation:pinping 1.8s ease-out infinite;pointer-events:none}
+  @keyframes pinping{0%{transform:scale(.4);opacity:.9}100%{transform:scale(2.8);opacity:0}}
+  @media (prefers-reduced-motion: reduce){.livepin::after{animation:none;opacity:0}}
   .locline.warn{color:var(--accent)}
   .notice{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--accent);padding:10px 14px}
   /* Namensdialog (Standort merken, Favorit umbenennen) */
@@ -771,7 +777,7 @@
     <div class="card">
       <div class="now">
         <div>
-          <div class="place">${isLive(place) ? "📍 " : place.own ? "📌 " : ""}${esc(placeLabel(place))}${flag(place.cc)} <button id="star" class="star" type="button">☆</button> <button id="home" class="star" type="button">🏠</button></div>
+          <div class="place">${isLive(place) ? '<span class="livepin" title="Live-Standort">📍</span> ' : place.own ? "📍 " : ""}${esc(placeLabel(place))}${flag(place.cc)} <button id="star" class="star" type="button">☆</button> <button id="home" class="star" type="button">🏠</button></div>
           <div class="sub">${esc(wText(c.weather_code))} · Stand ${esc(updated)} · ${fmt(elev)} m</div>
           ${locLineHtml()}
           <div style="display:flex;align-items:center;gap:10px;margin-top:8px">

@@ -16,6 +16,7 @@ test("📍 fragt genaues GPS an (max. 30 s alt) und zeigt die Genauigkeit", asyn
     assert.ok(o.maximumAge <= 30000, "keine alten Positionen");
     assert.match(app.text(".place"), /^📍 Mein Standort/);
     assert.equal(app.text("#locLine"), "Genauigkeit ±20 m");
+    assert.ok(app.d.querySelector(".place .livepin"), "Live-Pin sendet");
     assert.ok(app.d.getElementById("locBtn").classList.contains("active"));
     assert.ok(app.calls.forecast.some(u => lat(u) === 46.1234));
   } finally { app.close(); }
@@ -118,7 +119,8 @@ test("☆ / 🏠 auf dem Live-Standort: nur mit Namen als festen Ort merken", as
 
     app.d.getElementById("star").click(); await app.answer("Hütte");
     assert.deepEqual(app.chips(), ["Wien", "Hütte", "✏️"]);
-    assert.match(app.text(".place"), /^📌 Hütte/);
+    assert.match(app.text(".place"), /^📍 Hütte/);
+    assert.equal(app.d.querySelector(".place .livepin"), null, "gemerkter Ort: Pin ohne Signal");
     assert.equal(app.text("#locLine"), "Gemerkter GPS-Standort · Genauigkeit ±20 m");
     assert.ok(!app.d.getElementById("locBtn").classList.contains("active"));
     const h = JSON.parse(app.storage()["wetter.favs"]).find(f => f.name === "Hütte");
