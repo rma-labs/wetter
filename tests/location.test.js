@@ -189,3 +189,17 @@ test("gemerkter Ort mit ungenauer Position: Warnung bleibt sichtbar", async () =
     assert.match(app.text("#locLine"), /^⚠ Gemerkter GPS-Standort, ungenau \(±2,1 km\)/);
   } finally { app.close(); }
 });
+
+test("Wechsel vom gemerkten Ort zum Live-Standort an derselben Stelle: nur 📍 markiert", async () => {
+  const hut = F("Hütte", 46.1234, 14.5678, { own: true, acc: 15 });
+  const app = await openApp({ storage: { "wetter.favs": [F("Wien", 48.2), hut], "wetter.place": hut } });
+  try {
+    assert.equal(app.d.querySelector("#favs .chip.active").textContent.replace(/✕/, "").trim(), "Hütte");
+    await app.locate();
+    assert.equal(app.d.querySelectorAll("#favs .chip.active").length, 0);
+    assert.ok(app.d.getElementById("locBtn").classList.contains("active"));
+    app.d.querySelectorAll("#favs .chip")[1].click(); await wait(80);
+    assert.equal(app.d.querySelector("#favs .chip.active").textContent.replace(/✕/, "").trim(), "Hütte");
+    assert.ok(!app.d.getElementById("locBtn").classList.contains("active"));
+  } finally { app.close(); }
+});

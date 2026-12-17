@@ -94,9 +94,9 @@
   .locline{font-size:.8rem;margin-top:3px;color:var(--muted)}
   /* Live-Standort: der Pin „sendet“ – ein Ring geht wie ein GPS-Signal unter ihm auf */
   /* line-height:1 → das Kästchen entspricht der Pin-Grafik, der Ring sitzt so auf jedem Gerät an der Spitze (in em = mitskalierend) */
-  .livepin{position:relative;display:inline-block;line-height:1}
+  .livepin{position:relative;display:inline-block;line-height:1;z-index:0}
   .livepin::after{content:"";position:absolute;left:50%;bottom:-.1em;width:.7em;height:.3em;margin-left:-.35em;border-radius:50%;
-    border:1.5px solid #ef4444;animation:pinping 1.8s ease-out infinite;pointer-events:none;box-sizing:border-box}
+    border:1.5px solid #ef4444;animation:pinping 1.8s ease-out infinite;pointer-events:none;box-sizing:border-box;z-index:-1}
   @keyframes pinping{0%{transform:scale(.4);opacity:.9}100%{transform:scale(2.2);opacity:0}}
   /* Bewegung reduziert: kleiner, ruhender Ring direkt an der Spitze */
   @media (prefers-reduced-motion: reduce){.livepin::after{animation:none;transform:none;opacity:.65}}
@@ -445,7 +445,7 @@
     if (favs.length < 2) editFavs = false;
     favs.forEach((f, i) => {
       const b = document.createElement("button"); b.type = "button";
-      b.className = "chip" + (sameP(f, place) ? " active" : "") + (editFavs ? " editing" : "");
+      b.className = "chip" + (!isLive(place) && sameP(f, place) ? " active" : "") + (editFavs ? " editing" : "");
       b.innerHTML = editFavs
         ? `<span class="mv" data-d="-1" style="visibility:${i ? "visible" : "hidden"}">◀</span>${esc(f.name)}<span class="mv" data-d="1" style="visibility:${i < favs.length - 1 ? "visible" : "hidden"}">▶</span>`
         : esc(f.name) + ' <span class="x" title="Entfernen">✕</span>';
