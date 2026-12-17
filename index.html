@@ -64,6 +64,7 @@
   .legend[data-legbody]{cursor:pointer}
   /* Wetter in einem Satz */
   .summary{margin-top:12px;font-size:.95rem;line-height:1.45}
+  .summary > div + div{margin-top:4px}
   /* Hinweise aus den Modelldaten */
   .alerts{padding:10px 14px}
   .alert{display:flex;gap:10px;align-items:flex-start;padding:5px 0 5px 10px;border-left:3px solid #facc15;margin:4px 0;font-size:.92rem;line-height:1.35}
@@ -852,7 +853,7 @@
         </div>
         <div class="icon">${wIcon(c.weather_code, c.is_day)}</div>
       </div>
-      ${summary ? `<div class="summary">${esc(summary)}</div>` : ""}
+      ${summary.length ? `<div class="summary">${summary.map(l => `<div><b>${l.label}:</b> ${esc(l.text)}</div>`).join("")}</div>` : ""}
       <div class="grid">
         <div><b>${fmt(c.wind_speed_10m)}\u00A0km/h</b><span>Wind ${dirName(c.wind_direction_10m)}</span></div>
         <div><b>${fmt(c.wind_gusts_10m)}\u00A0km/h</b><span>Böen${curHi ? ` · <span style="color:var(--accent)">bis ${fmt(curHi)}</span>` : ""}</span></div>
@@ -1097,6 +1098,7 @@
     : c === 45 || c === 48 ? "fog" : c === 3 ? "cloudy" : c === 2 ? "partly" : "sun";
   const WETCAT = { rain: 1, snow: 1, storm: 1 };
   const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+  // Liefert bis zu zwei beschriftete Zeilen: [{label: "Heute" | "Heute Nacht" | "Morgen", text}]
   function summaryText(h, dl, start){
     const hourOf = i => +h.time[i].slice(11, 13), dateOf = i => h.time[i].slice(0, 10), d0 = dateOf(start), d1 = dl.time[1];
     // Abschnitte gleichen Wetters; einzelne Ausreißer-Stunden (außer Gewitter) werden geglättet
@@ -1119,35 +1121,32 @@
       return ({ sun: day ? "sonnig" : "klar", partly: day ? "heiter bis wolkig" : "teils bewölkt", cloudy: "bedeckt", fog: "neblig",
                 rain: "Regen", snow: "Schneefall", storm: "Gewitter" })[sg.cat] + amount(sg); };
     const at = i => `${hourOf(i)}\u00A0Uhr`;
-    // heute bis 22 Uhr – oder spätabends: die Nacht bis 6 Uhr
-    let p1 = "";
+    const deg = v => `${fmt(v)}°`;
+    const temps = (lo, hi) => !ok(lo) || !ok(hi) ? "" : Math.round(lo) === Math.round(hi) ? ` Temperaturen um ${deg(lo)}.` : ` Temperaturen ${deg(lo)} bis ${deg(hi)}.`;
+    const wind = ix => { const g = maxOf(ix.map(i => h.wind_gusts_10m?.[i])); return ok(g) && g >= 80 ? ", stürmisch" : ok(g) && g >= 50 ? ", windig" : ""; };
+    // Verlauf eines Zeitraums in Worten; whole = Formulierung für „gleichbleibend“ (z. B. „bis zum Abend“)
+    const course = (ix, whole) => {
+      const sg = segments(ix), wi = sg.findIndex(x => WETCAT[x.cat] && x.ix.length >= 2);
+      if (sg.length === 1) return whole(phr(sg[0]));
+      if (wi > 0) { const pre = sg.slice(0, wi).sort((a, b) => b.ix.length - a.ix.length)[0];
+        return `Zunächst ${phr(pre)}, ab ${at(sg[wi].ix[0])} ${phr(sg[wi])}${sg[wi + 1] ? `, danach ${phr(sg[wi + 1])}` : ""}`; }
+      return `${cap(phr(sg[0]))} bis ca. ${at(sg[1].ix[0])}, danach ${phr(sg[1])}${sg[2] ? `, später ${phr(sg[2])}` : ""}`;
+    };
+    const out = [];
+    // Heute (bis 22 Uhr) – oder spätabends: die Nacht bis 6 Uhr
     const today = []; for (let i = start; i < h.time.length && dateOf(i) === d0 && hourOf(i) <= 21; i++) today.push(i);
     if (today.length >= 3) {
-      const sg = segments(today).slice(0, 3);
-      p1 = sg.length === 1 ? `Bis zum Abend ${phr(sg[0])}.`
-        : `${cap(phr(sg[0]))} bis ca. ${at(sg[1].ix[0])}, danach ${phr(sg[1])}${sg[2] ? `, später ${phr(sg[2])}` : ""}.`;
+      const tv = today.map(i => h.temperature_2m?.[i]);
+      out.push({ label: "Heute", text: course(today, p => `${cap(p)} bis zum Abend`) + wind(today) + "." + temps(minOf(tv), maxOf(tv)) });
     } else {
       const night = []; for (let i = start; i < h.time.length && !(dateOf(i) !== d0 && hourOf(i) >= 6); i++) night.push(i);
-      const sg = segments(night), wet = sg.find(x => WETCAT[x.cat] && x.ix.length >= 2);
-      const main = wet || sg.slice().sort((a, b) => b.ix.length - a.ix.length)[0];
-      if (main) p1 = `In der Nacht ${phr(main)}${wet && wet !== sg[0] ? ` ab ca. ${at(wet.ix[0])}` : ""}.`;
+      if (night.length) out.push({ label: "Heute Nacht", text: course(night, p => cap(p)) + wind(night) + "."
+        + (ok(minOf(night.map(i => h.temperature_2m?.[i]))) ? ` Tiefstwert ${deg(minOf(night.map(i => h.temperature_2m?.[i])))}.` : "") });
     }
-    // morgen 6–22 Uhr
-    let p2 = "";
+    // Morgen (Wetter 6–22 Uhr, Temperaturen für den ganzen Tag wie in der 7-Tage-Liste)
     const tm = h.time.map((t, i) => dateOf(i) === d1 && hourOf(i) >= 6 && hourOf(i) <= 21 ? i : -1).filter(i => i >= 0);
-    if (tm.length && ok(dl.temperature_2m_min?.[1])) {
-      const sg = segments(tm), wi = sg.findIndex(x => WETCAT[x.cat] && x.ix.length >= 2);
-      let t;
-      if (wi === 0) t = `Morgen ${phr(sg[0])}${sg[1] ? `, ab ca. ${at(sg[1].ix[0])} ${phr(sg[1])}` : ""}`;
-      else if (wi > 0) { const pre = sg.slice(0, wi).sort((a, b) => b.ix.length - a.ix.length)[0];
-        t = `Morgen zunächst ${phr(pre)}, ab ${at(sg[wi].ix[0])} ${phr(sg[wi])}`; }
-      else if (sg.length >= 2) t = `Morgen zunächst ${phr(sg[0])}, ab ca. ${at(sg[1].ix[0])} ${phr(sg[1])}`;
-      else t = `Morgen ${sg[0] ? phr(sg[0]) : "wechselhaft"}`;
-      const g = maxOf(tm.map(i => h.wind_gusts_10m?.[i]));
-      if (ok(g) && g >= 80) t += ", stürmisch"; else if (ok(g) && g >= 50) t += ", windig";
-      p2 = `${t}, ${fmt(dl.temperature_2m_min[1])} bis ${fmt(dl.temperature_2m_max[1])}°.`;
-    }
-    return [p1, p2].filter(Boolean).join(" ");
+    if (tm.length) out.push({ label: "Morgen", text: course(tm, p => `Ganztags ${p}`) + wind(tm) + "." + temps(dl.temperature_2m_min?.[1], dl.temperature_2m_max?.[1]) });
+    return out;
   }
 
   // Sonnenstunden (Sekunden → Stunden) und UV-Index; UV erst ab 3 (mäßig), darunter ist er bedeutungslos

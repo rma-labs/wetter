@@ -16,18 +16,22 @@ test("Satz: heute Nebel, dann heiter – morgen Schneefall ab 15 Uhr, stürmisch
       wind_gusts_10m: i => snowTomorrow(i) ? 85 : 20 },
     daily: { temperature_2m_min: [-4, -3, 0, 0, 0, 0, 0], temperature_2m_max: [2, 0, 5, 5, 5, 5, 5] } }) });
   try {
-    assert.equal(app.text(".summary"),
-      "Neblig bis ca. 12 Uhr, danach heiter bis wolkig. Morgen zunächst bedeckt, ab 15 Uhr Schneefall (ca. 4 cm), stürmisch, -3 bis 0°.");
+    const lines = [...app.d.querySelectorAll(".summary > div")].map(d => norm(d.textContent));
+    assert.deepEqual(lines, [
+      "Heute: Neblig bis ca. 12 Uhr, danach heiter bis wolkig. Temperaturen um 5°.",
+      "Morgen: Zunächst bedeckt, ab 15 Uhr Schneefall (ca. 4 cm), stürmisch. Temperaturen -3° bis 0°."]);
   } finally { app.close(); }
 });
 
 test("Satz: Regen jetzt mit Menge; spätabends die Nacht", async () => {
   let app = await openApp({ forecast: () => forecast({ hourly: {
     weather_code: i => day(i) === 0 && hr(i) >= 10 && hr(i) <= 13 ? 61 : 3, precipitation: i => day(i) === 0 && hr(i) >= 10 && hr(i) <= 13 ? 1 : 0 } }) });
-  try { assert.match(app.text(".summary"), /^Regen \(ca\. 4 mm\) bis ca\. 14 Uhr, danach bedeckt\. Morgen bedeckt, 1 bis 8°\.$/); }
+  try { assert.deepEqual([...app.d.querySelectorAll(".summary > div")].map(d => norm(d.textContent)),
+    ["Heute: Regen (ca. 4 mm) bis ca. 14 Uhr, danach bedeckt. Temperaturen um 5°.", "Morgen: Ganztags bedeckt. Temperaturen 1° bis 8°."]); }
   finally { app.close(); }
   app = await openApp({ forecast: () => forecast({ now: "2026-12-15T22:00", hourly: { weather_code: 0, is_day: i => hr(i) >= 8 && hr(i) < 17 ? 1 : 0 } }) });
-  try { assert.match(app.text(".summary"), /^In der Nacht klar\. Morgen sonnig, 1 bis 8°\.$/); }
+  try { assert.deepEqual([...app.d.querySelectorAll(".summary > div")].map(d => norm(d.textContent)),
+    ["Heute Nacht: Klar. Tiefstwert 5°.", "Morgen: Ganztags sonnig. Temperaturen 1° bis 8°."]); }
   finally { app.close(); }
 });
 
@@ -91,5 +95,19 @@ test("Ampel-Begründung sagt bei Schnee „Niederschlag“ statt „Regen“", a
   try {
     app.d.querySelectorAll(".day")[1].click();
     assert.match(app.text("#chartCard + .sub"), /Niederschlag: 0,0 bis 8,0 mm/);
+  } finally { app.close(); }
+});
+
+test("Satz: Wetterwechsel morgen früh ist eindeutig „Morgen“ zugeordnet, Temperaturen je Zeile", async () => {
+  const rainTomorrow = i => day(i) === 1 && hr(i) >= 8 && hr(i) <= 11;
+  const app = await openApp({ forecast: () => forecast({
+    hourly: { weather_code: i => rainTomorrow(i) ? 61 : 3, precipitation: i => rainTomorrow(i) ? 0.5 : 0, temperature_2m: i => day(i) === 0 ? 2 + (hr(i) - 10) * 0.25 : 4 },
+    daily: { temperature_2m_min: [1, 3, 0, 0, 0, 0, 0], temperature_2m_max: [5, 6, 5, 5, 5, 5, 5] } }) });
+  try {
+    const lines = [...app.d.querySelectorAll(".summary > div")].map(d => norm(d.textContent));
+    assert.deepEqual(lines, [
+      "Heute: Bedeckt bis zum Abend. Temperaturen 2° bis 5°.",
+      "Morgen: Zunächst bedeckt, ab 8 Uhr Regen (ca. 2 mm), danach bedeckt. Temperaturen 3° bis 6°."]);
+    assert.equal(app.d.querySelector(".summary b").textContent, "Heute:");
   } finally { app.close(); }
 });
